@@ -705,11 +705,27 @@ DISCOVER_PICK_HEADER = (
     "🔍 <b>Guruhlar ro'yxati</b>\n\n"
     "Topilgan guruh: {total} ta\n"
     "Sahifa: {page}/{pages}\n"
-    "✅ Belgilangan: {selected} ta\n\n"
-    "Kerakli guruhlarni <b>✅ belgisi</b> orqali tanlang.\n\n"
-    "⚠️ Tanlagandan keyin ro'yxatning <b>pastidagi</b> "
-    "«💾 Tanlanganlarni saqlash» tugmasini bosish shart — "
-    "shundagina guruhlar saqlanadi."
+    "✅ Qo'shilgan: {added} ta\n\n"
+    "Kerakli guruh ustiga <b>bosing</b> — u darhol qo'shiladi.\n"
+    "Qo'shilgan gruhni yana bossangiz — u olib tashlanadi."
+)
+
+# ── To'g'ridan-to'g'ri qo'shish/o'chirish natijalari ──
+DISCOVER_ADDED_ONE = "✅ <b>{title}</b> qo'shildi."
+DISCOVER_REMOVED_ONE = "🗑 <b>{title}</b> olib tashlandi."
+DISCOVER_ALREADY_ADDED = "ℹ️ <b>{title}</b> allaqachon qo'shilgan."
+DISCOVER_NOT_ADDED = "ℹ️ <b>{title}</b> ro'yxatda yo'q."
+
+DISCOVER_ADD_ALL_BTN = "➕ Hammasini qo'shish"
+DISCOVER_ADD_ALL_DONE = (
+    "✅ <b>{count} ta guruh qo'shildi</b>\n\n"
+    "ℹ️ Endi e'lon yuborishni ▶️ Start tugmasi bilan yoqing."
+)
+DISCOVER_ADD_ALL_NONE = "ℹ️ Qo'shish uchun yangi guruh topilmadi."
+
+DISCOVER_TOGGLE_HINT = (
+    "💡 Guruh ustiga bosish — uni darhol qo'shadi. "
+    "Yana bosish — olib tashlaydi."
 )
 
 DISCOVER_PICK_LINKS = (
@@ -753,6 +769,14 @@ GROUPS_PENDING_NOT_SELECTED = (
     "<b>💾 Tanlanganlarni saqlash</b> tugmasini bosing."
 )
 
+# ── Yangi oqim: skanerdagi guruh ustiga bosish bilan qo'shiladi ──
+GROUPS_PENDING_TIP = (
+    "ℹ️ Skanerda <b>{found}</b> ta guruh topilgan.\n\n"
+    "Ro'yxatda kerakli guruh ustiga <b>bosing</b> — u darhol "
+    "«Guruhlar» ro'yxatiga qo'shiladi. Qo'shilgan guruhni yana "
+    "bossangiz — u olib tashlanadi."
+)
+
 GROUPS_PENDING_NONE = (
     "💬 <b>GURUHLAR</b>\n\n"
     "Sizda hali guruh yo'q.\n\n"
@@ -761,6 +785,9 @@ GROUPS_PENDING_NONE = (
 )
 
 # ── Qo'shishni tasdiqlash (ikki bosqichli oqim) ──
+# ⚠️ Eski oqim saqlanadi — yangi "to'g'ridan-to'g'ri qo'shish" oqimi
+# bilan birga ishlatilmaydi, lekin matnlar kodda qoladi (backward
+# compatibility va testlar uchun).
 DISCOVER_APPLY_CONFIRM_HEADER = (
     "💾 <b>Tanlangan {count} ta guruhni saqlash</b>\n\n"
     "Ro'yxat:\n{list}\n\n"

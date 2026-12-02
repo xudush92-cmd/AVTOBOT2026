@@ -916,9 +916,12 @@ async def discover_groups(update: Update) -> None:
                     if not key:
                         skipped += 1
                         continue
+                    # ⚠️ **Yangi oqim:** bazada allaqachon bor guruhlar ham
+                    # ro'yxatda ko'rsatiladi — `✅` belgisi bilan. Foydalanuvchi
+                    # ular ustiga bosib **olib tashlay** oladi (eski oqimda
+                    # ular umuman ko'rinmasdi).
                     if key in existing_keys:
                         duplicate_count += 1
-                        continue
                     if key in seen_keys:
                         continue
                     seen_keys.add(key)
@@ -1009,6 +1012,11 @@ async def discover_groups(update: Update) -> None:
     # Hech narsa qo'shilmedi — endi tanlov sessiyasini boshlaymiz.
     selection = discover_sessions.start_session(uid, found)
 
+    # ⚠️ **Yangi oqim:** ro'yxatdagi har bir guruhning holati (bazaga
+    # qo'shilgan / qo'shilmagan) tugma belgisida ko'rinadi. Buning uchun
+    # bazadagi mavjud guruhlar sessiyaga yuklanadi.
+    selection.set_added(existing_keys)
+
     if not found:
         await _status_edit(T.DISCOVER_PICK_EMPTY)
         from bot.menu import show_home
@@ -1042,7 +1050,7 @@ def _discover_header(selection, page: int, pages: int) -> str:
         total=len(selection.groups),
         page=page + 1,
         pages=pages,
-        selected=len(selection.selected),
+        added=len(selection.added),
     )
     links = [
         group.display_detail()
@@ -1078,6 +1086,7 @@ async def _render_discover_list(
         page_size=GROUPS_PAGE_SIZE,
         total=len(selection.groups),
         pages=pages,
+        added=selection.added,
     )
     if edit and message is not None:
         with contextlib.suppress(Exception):
@@ -1148,8 +1157,198 @@ async def ask_apply_confirmation(update: Update, uid: int, selected) -> bool:
     return shown
 
 
+async def _add_group_direct(uid: int, group) -> tuple[bool, str]:
+    """Bitta guruhni bazaga qo'shadi (to'g'ridan-to'g'ri oqim).
+
+    Qaytaradi: ``(added, message_key)``:
+    * ``added=True``  — guruh qo'shildi
+    * ``added=False`` — qo'shilmadi; ``message_key`` — ko'rsatiladigan
+      matn kaliti (``"added"``, ``"duplicate"``, ``"limit"``, ``"error"``)
+    """
+    saved, reason = await db.add_chat(uid, group.reference, title=group.title or "")
+    if saved:
+        return True, "added"
+    if reason == "duplicate":
+        return False, "duplicate"
+    if reason == "limit":
+        return False, "limit"
+    log(
+        f"discover_groups: guruh qo'shilmadi "
+        f"(uid={uid}, value={group.reference}, sabab={reason})",
+        "warning",
+    )
+    return False, "error"
+
+
+async def _remove_group_direct(uid: int, group) -> tuple[bool, str]:
+    """Bitta guruhni bazadan olib tashlaydi (to'g'ridan-to'g'ri oqim).
+
+    Qaytaradi: ``(removed, message_key)``.
+    """
+    removed = await db.remove_chat_by_value(uid, group.reference)
+    if removed:
+        return True, "removed"
+    return False, "not_added"
+
+
+async def toggle_group_direct(
+    update: Update,
+    uid: int,
+    selection,
+    group,
+    page: int = 0,
+) -> None:
+    """Guruh ustiga bosilganda — qo'shadi yoki olib tashlaydi.
+
+    ⚠️ **Yangi oqim.** Alohida «saqlash» va tasdiqlash bosqichlari
+    yo'q: foydalanuvchi guruh ustiga bosadi — guruh **darhol**
+    bazaga qo'shiladi (yoki olib tashlanadi).
+
+    Natija foydalanuvchiga **darhol** xabar bilan yetkaziladi
+    (``q.answer`` — tugma bosilgan zahoti), ro'yxat esa yangilanadi.
+
+    ⚠️ Xato bo'lsa — foydalanuvchi **hech qanday javob olmay qolmasin**.
+    Shuning uchun baza amali alohida ushlanadi va xato foydalanuvchiga
+    ko'rsatiladi.
+    """
+    q = update.callback_query
+    title = group.title or group.reference
+
+    try:
+        if selection.is_added(group.key):
+            # ✅ Qo'shilgan guruh — endi olib tashlaymiz.
+            removed, reason = await _remove_group_direct(uid, group)
+            if removed:
+                selection.mark_removed(group.key)
+                await q.answer(
+                    T.DISCOVER_REMOVED_ONE.format(title=title),
+                    show_alert=True,
+                )
+                log(f"discover_groups: {uid} → guruh olib tashlandi: {group.reference}")
+            else:
+                await q.answer(
+                    T.DISCOVER_NOT_ADDED.format(title=title),
+                    show_alert=True,
+                )
+                log(
+                    f"discover_groups: {uid} → olib tashlash muvaffaqiyatsiz "
+                    f"({group.reference}, sabab={reason})",
+                    "warning",
+                )
+        else:
+            # ➕ Hali qo'shilmagan guruh — darhol qo'shamiz.
+            added, reason = await _add_group_direct(uid, group)
+            if added:
+                selection.mark_added(group.key)
+                await q.answer(
+                    T.DISCOVER_ADDED_ONE.format(title=title),
+                    show_alert=True,
+                )
+                log(f"discover_groups: {uid} → guruh qo'shildi: {group.reference}")
+            elif reason == "duplicate":
+                # Bazada allaqachon bor (sessiya holati eskirgan bo'lishi mumkin).
+                selection.mark_added(group.key)
+                await q.answer(
+                    T.DISCOVER_ALREADY_ADDED.format(title=title),
+                    show_alert=True,
+                )
+            elif reason == "limit":
+                limits = await db.get_limits(uid)
+                max_groups = int(limits.get("max_groups") or 0)
+                await q.answer(
+                    T.DISCOVER_LIMIT_HIT.format(limit=max_groups),
+                    show_alert=True,
+                )
+            else:
+                await q.answer(
+                    T.DISCOVER_NOT_ADDED.format(title=title),
+                    show_alert=True,
+                )
+    except Exception as exc:  # noqa: BLE001 — foydalanuvchi javobsiz qolmasin
+        log(
+            f"discover_groups toggle xatosi: {uid} → {group.reference} "
+            f"({type(exc).__name__})",
+            "error",
+        )
+        with contextlib.suppress(Exception):
+            await q.answer(
+                "❌ Xatolik yuz berdi. Qayta urinib ko'ring.",
+                show_alert=True,
+            )
+
+    # Ro'yxatni yangilamiz — tugmalardagi ✅/➕ belgisi o'zgarishi kerak.
+    with contextlib.suppress(Exception):
+        await _render_discover_list(
+            update,
+            q.message,
+            uid,
+            selection,
+            page=page,
+            edit=True,
+        )
+
+
+async def add_all_groups_direct(update: Update, uid: int, selection) -> None:
+    """Skanerdagi barcha qo'shilmagan guruhlarni birdan qo'shadi.
+
+    Qo'lda bosib qo'shishdan tashqari, qulaylik uchun. Kerakli guruh
+    topilmasa — hech narsa qilinmaydi.
+    """
+    q = update.callback_query
+    pending = selection.not_added_groups()
+    if not pending:
+        await q.answer(T.DISCOVER_ADD_ALL_NONE, show_alert=True)
+        return
+
+    added = 0
+    try:
+        for group in pending:
+            ok, reason = await _add_group_direct(uid, group)
+            if ok:
+                selection.mark_added(group.key)
+                added += 1
+            elif reason == "duplicate":
+                # Bazada allaqachon bor (sessiya holati eskirgan bo'lishi
+                # mumkin) — holatni to'g'rilaymiz, lekin hisobga qo'shmaymiz.
+                selection.mark_added(group.key)
+    except Exception as exc:  # noqa: BLE001 — foydalanuvchi javobsiz qolmasin
+        log(
+            f"discover_groups 'hammasini qo'shish' xatosi: {uid} "
+            f"({type(exc).__name__})",
+            "error",
+        )
+        with contextlib.suppress(Exception):
+            await q.answer(
+                "❌ Xatolik yuz berdi. Qayta urinib ko'ring.",
+                show_alert=True,
+            )
+        return
+
+    await q.answer(
+        T.DISCOVER_ADD_ALL_DONE.format(count=added),
+        show_alert=True,
+    )
+    log(f"discover_groups: {uid} → hammasi qo'shildi (+{added})")
+
+    # Ro'yxatni yangilaymiz.
+    with contextlib.suppress(Exception):
+        await _render_discover_list(
+            update,
+            q.message,
+            uid,
+            selection,
+            page=0,
+            edit=True,
+        )
+
+
 async def apply_selected_groups(update: Update, uid: int, selected) -> None:
     """Tanlangan guruhlarni bazaga qo'shadi va natijani ko'rsatadi.
+
+    ⚠️ **Eski oqim** (saqlash + tasdiqlash). Yangi oqimda foydalanuvchi
+    guruh ustiga bosganda guruh **darhol** qo'shiladi
+    (``toggle_group_direct``) — bu funksiya faqat ``disc:apply:yes``
+    orqali (eski belgilar) va testlarda ishlatiladi.
 
     Ikki yo'l bir xil funksiyani ishlatadi:
     - skaner oynasidagi «💾 Tanlanganlarni saqlash» tugmasi;
@@ -1365,14 +1564,15 @@ async def handle_discover_callback(update: Update, uid: int, data: str) -> None:
             log_gap(uid, "Guruh topilmadi yoki o'chirilgan", action=data)
             return
         group = selection.groups[index]
-        now_selected = selection.toggle(group.key)
-        await q.answer(
-            f"{'✅ Tanlandi' if now_selected else '⬜ Bekor qilindi'}: "
-            f"{group.title or group.reference}",
-            show_alert=True,
-        )
-        await _render_discover_list(
-            update, q.message, uid, selection, page=index // GROUPS_PAGE_SIZE, edit=True
+        # ⚠️ **Yangi oqim** — guruh ustiga bosilganda darhol bazaga
+        # qo'shiladi (yoki olib tashlanadi). Alohida «saqlash» bosqichi
+        # va tasdiqlash yo'q.
+        await toggle_group_direct(
+            update,
+            uid,
+            selection,
+            group,
+            page=index // GROUPS_PAGE_SIZE,
         )
         return
 
@@ -1404,9 +1604,13 @@ async def handle_discover_callback(update: Update, uid: int, data: str) -> None:
         return
 
     if action == "apply":
-        # ✅/❌ tasdiqlash bosqichi (ikkinchi bosilishda).
+        # ⚠️ **Yangi oqim** — «Hammasini qo'shish» tugmasi skanerdagi
+        # barcha qo'shilmagan guruhlarni birdan bazaga qo'shadi.
+        # Tasdiqlash bosqichi yo'q (guruh ustiga bosish allaqachon
+        # to'g'ridan-to'g'ri qo'shadi).
         decision = parts[2] if len(parts) > 2 else ""
         if decision == "yes":
+            # Eski oqim qo'llab-quvvatlanadi (teslik uchun).
             selected = selection.selected_groups()
             if not selected:
                 await q.answer(T.DISCOVER_APPLY_NONE, show_alert=True)
@@ -1423,13 +1627,6 @@ async def handle_discover_callback(update: Update, uid: int, data: str) -> None:
                 )
             return
 
-        selected = selection.selected_groups()
-        if not selected:
-            await q.answer(T.DISCOVER_APPLY_NONE, show_alert=True)
-            return
-        # ⚠️ Birinchi bosilish — tasdiqlash so'raladi. Shu bilan birga
-        # qaysi guruhlar saqlanayotgani ko'rsatiladi.
-        await q.answer()
-        await ask_apply_confirmation(update, uid, selected)
+        await add_all_groups_direct(update, uid, selection)
         return
 

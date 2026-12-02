@@ -173,10 +173,13 @@ class DiscoverSelectionTests(unittest.IsolatedAsyncioTestCase):
         header = status.edit_text.await_args.args[0]
         self.assertIn("Guruhlar ro'yxati", header)
         self.assertIn("Topilgan guruh: 3 ta", header)
-        self.assertIn("✅ Belgilangan: 0 ta", header)
+        self.assertIn("✅ Qo'shilgan: 0 ta", header)
+        # ⚠️ Yangi oqim — alohida «saqlash» bosqichi yo'q.
+        self.assertNotIn("Tanlanganlarni saqlash", header)
+        self.assertIn("bosing", header)
 
     async def test_toggle_selects_group(self) -> None:
-        """✅ belgisi guruhni tanlaydi."""
+        """⚠️ Yangi oqim — guruh ustiga bosish **darhol** qo'shadi."""
         pool = self._scan(3)
         update, _status, _message = self._update()
         with patch.object(W, "client_pool", pool):
@@ -187,45 +190,47 @@ class DiscoverSelectionTests(unittest.IsolatedAsyncioTestCase):
         cb_update, q = self._callback("disc:toggle:1")
         await G.handle_discover_callback(cb_update, UID, "disc:toggle:1")
 
-        self.assertTrue(selection.is_selected(target.key))
-        self.assertIn("Tanlandi", q.answer.await_args.args[0])
+        # ✅ Guruh darhol bazaga qo'shildi.
+        self.assertTrue(selection.is_added(target.key))
+        self.assertIn("@grp1", await db.get_chats(UID))
+        self.assertIn("qo'shildi", q.answer.await_args.args[0])
 
     async def test_apply_adds_only_selected_groups(self) -> None:
-        """Faqat belgilangan guruhlar qo'shiladi."""
+        """⚠️ Yangi oqim — «Hammasini qo'shish» barcha qo'shilmaganlarni qo'shadi."""
         pool = self._scan(3)
         update, _status, _message = self._update()
         with patch.object(W, "client_pool", pool):
             await G.discover_groups(update)
 
-        selection = discover_sessions.get_session(UID)
-        selection.toggle(selection.groups[0].key)
-        selection.toggle(selection.groups[2].key)
-
-        cb_update, q = self._callback("disc:apply")
+        cb_update, _q = self._callback("disc:apply")
         await G.handle_discover_callback(cb_update, UID, "disc:apply")
-        await G.handle_discover_callback(cb_update, UID, "disc:apply:yes")
 
         values = await db.get_chats(UID)
         self.assertIn("@grp0", values)
+        self.assertIn("@grp1", values)
         self.assertIn("@grp2", values)
-        # Belgilanmagan guruh qo'shilmadi!
-        self.assertNotIn("@grp1", values)
-        report = q.edit_message_text.await_args.args[0]
-        self.assertIn("Qo'shildi: 2 ta", report)
 
     async def test_apply_without_selection_adds_nothing(self) -> None:
-        """Hech narsa belgilanmagan bo'lsa — hech narsa qo'shilmaydi."""
+        """⚠️ Yangi oqim — «Hammasini qo'shish» hech narsa qo'shilmagan
+        bo'lsa, hech narsa qo'shmaydi."""
         pool = self._scan(2)
         update, _status, _message = self._update()
         with patch.object(W, "client_pool", pool):
             await G.discover_groups(update)
 
-        cb_update, q = self._callback("disc:apply")
-        await G.handle_discover_callback(cb_update, UID, "disc:apply")
-        await G.handle_discover_callback(cb_update, UID, "disc:apply:yes")
+        # Avval bitta guruhni qo'shamiz — endi qolgan biri bor.
+        cb_update, _q = self._callback("disc:toggle:0")
+        await G.handle_discover_callback(cb_update, UID, "disc:toggle:0")
 
-        self.assertEqual(await db.get_chats(UID), [])
-        self.assertIn("belgilanmagan", q.answer.await_args.args[0])
+        selection = discover_sessions.get_session(UID)
+        selection.mark_added(selection.groups[0].key)
+        selection.mark_added(selection.groups[1].key)
+
+        cb_update, _q = self._callback("disc:apply")
+        await G.handle_discover_callback(cb_update, UID, "disc:apply")
+
+        # Hammasi allaqachon qo'shilgan — hech narsa qo'shilmaydi.
+        self.assertEqual(len(await db.get_chats(UID)), 1)
 
     async def test_pagination_15_per_page(self) -> None:
         """Sahifada 15 ta guruh ko'rsatiladi."""

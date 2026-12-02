@@ -213,8 +213,10 @@ class DiscoverGroupWindowUXTests(unittest.IsolatedAsyncioTestCase):
             q,
         )
 
-    async def test_already_added_groups_excluded_from_next_scan(self) -> None:
-        """Allaqachon qo'shilgan guruh keyingi skanerda taklif qilinmaydi."""
+    async def test_already_added_groups_shown_as_added_in_next_scan(self) -> None:
+        """⚠️ Yangi oqim — allaqachon qo'shilgan guruh **chiqarilmaydi**,
+        balki ✅ belgisi bilan ko'rsatiladi (foydalanuvchi uni olib
+        tashlay olishi kerak)."""
         # Birinchi skaner — 3 ta guruh topiladi.
         pool = self._scan(["aaa", "bbb", "ccc"])
         update, _status, _message = self._update()
@@ -225,15 +227,14 @@ class DiscoverGroupWindowUXTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(selection)
         self.assertEqual(len(selection.groups), 3)
 
-        # Birinchisini qo'shamiz.
-        selection.toggle(selection.groups[0].key)
-        cb_update, _q = self._callback("disc:apply")
-        await G.handle_discover_callback(cb_update, UID, "disc:apply")
-        await G.handle_discover_callback(cb_update, UID, "disc:apply:yes")
+        # Birinchisini qo'shamiz (guruh ustiga bosish — to'g'ridan-to'g'ri).
+        cb_update, _q = self._callback("disc:toggle:0")
+        await G.handle_discover_callback(cb_update, UID, "disc:toggle:0")
 
         self.assertEqual(await db.get_chats(UID), ["@aaa"])
 
-        # Ikkinchi skaner — endi faqat 2 ta guruh chiqishi kerak.
+        # Ikkinchi skaner — hammasi ko'rinadi, lekin qo'shilgan guruh
+        # `✅` belgisi bilan (holat aniq bo'lishi kerak).
         # Cooldown'ni tozalaymiz (haqiqiy foydalanuvchi ham qayta skaner
         # qilishi uchun kutishi kerak, test esa buni tekshirmaydi).
         discover_sessions.reset()
@@ -246,10 +247,13 @@ class DiscoverGroupWindowUXTests(unittest.IsolatedAsyncioTestCase):
         selection2 = discover_sessions.get_session(UID)
         self.assertIsNotNone(selection2)
         refs = [g.reference for g in selection2.groups]
-        self.assertNotIn("@aaa", refs, "allaqachon qo'shilgan guruh chiqmasligi kerak")
+        self.assertIn("@aaa", refs, "allaqachon qo'shilgan guruh ko'rinishi kerak")
         self.assertIn("@bbb", refs)
         self.assertIn("@ccc", refs)
-        self.assertEqual(len(refs), 2)
+        self.assertEqual(len(refs), 3)
+        # Holat to'g'ri yuklangan.
+        self.assertTrue(selection2.is_added(selection2.groups[0].key))
+        self.assertFalse(selection2.is_added(selection2.groups[1].key))
 
     async def test_cancel_deletes_scanner_message(self) -> None:
         """«🚫 Bekor qilish» — skaner xabarini o'chiradi."""
@@ -315,48 +319,70 @@ class DiscoverGroupWindowUXTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("🔍 Guruhlarni topish", _all_button_texts(markup))
 
     async def test_apply_report_included_in_window(self) -> None:
-        """Hisobot (nechta qo'shildi) yangilangan oynada saqlanadi."""
+        """⚠️ Yangi oqim — hisobot «Hammasini qo'shish» natijasi bo'ladi."""
         pool = self._scan(["aaa"])
         update, _status, _message = self._update()
         with patch.object(W, "client_pool", pool):
             await G.discover_groups(update)
 
-        selection = discover_sessions.get_session(UID)
-        selection.toggle(selection.groups[0].key)
-
         cb_update, q = self._callback("disc:apply")
         await G.handle_discover_callback(cb_update, UID, "disc:apply")
-        await G.handle_discover_callback(cb_update, UID, "disc:apply:yes")
 
-        text = q.edit_message_text.await_args.args[0]
-        self.assertIn("Qo'shildi: 1 ta", text)
+        # Hisobot alert orqali beriladi.
+        alert = q.answer.await_args.args[0]
+        self.assertIn("1 ta guruh qo'shildi", alert)
+
+    async def test_toggle_reports_added_group(self) -> None:
+        """⚠️ Yangi oqim — guruh ustiga bosilganda natija darhol ko'rsatiladi."""
+        pool = self._scan(["aaa"])
+        update, _status, _message = self._update()
+        with patch.object(W, "client_pool", pool):
+            await G.discover_groups(update)
+
+        cb_update, q = self._callback("disc:toggle:0")
+        await G.handle_discover_callback(cb_update, UID, "disc:toggle:0")
+
+        alert = q.answer.await_args.args[0]
+        self.assertIn("qo'shildi", alert)
+        self.assertEqual(await db.get_chats(UID), ["@aaa"])
+
+    async def test_toggle_twice_removes_group(self) -> None:
+        """⚠️ Yangi oqim — ikkinchi bosish guruhni olib tashlaydi."""
+        pool = self._scan(["aaa"])
+        update, _status, _message = self._update()
+        with patch.object(W, "client_pool", pool):
+            await G.discover_groups(update)
+
+        cb_update, q = self._callback("disc:toggle:0")
+        await G.handle_discover_callback(cb_update, UID, "disc:toggle:0")
+        await G.handle_discover_callback(cb_update, UID, "disc:toggle:0")
+
+        alert = q.answer.await_args.args[0]
+        self.assertIn("olib tashlandi", alert)
+        self.assertEqual(await db.get_chats(UID), [])
 
     async def test_apply_deletes_stale_scanner_when_new_message_sent(self) -> None:
-        """Xabar tahrirlab bo'lmasa — eskirgan skaner xabari o'chiriladi.
+        """⚠️ Yangi oqim — «Hammasini qo'shish» skaner ro'yxatini
+        **yangilaydi** (yo'qotmaydi), shuning uchun foydalanuvchi yana
+        guruh qo'shishi mumkin bo'ladi.
 
-        Aks holda chatda ikkita xabar qolib ketadi: eskirgan skaner
-        ro'yxati va yangi guruhlar oynasi.
+        Xabar tahrirlab bo'lmasa — foydalanuvchi hech qanday xabarsiz
+        qolmasligi kerak: natija ``q.answer`` orqali beriladi.
         """
         pool = self._scan(["aaa"])
         update, _status, _message = self._update()
         with patch.object(W, "client_pool", pool):
             await G.discover_groups(update)
 
-        selection = discover_sessions.get_session(UID)
-        selection.toggle(selection.groups[0].key)
-
         cb_update, q = self._callback("disc:apply")
         # Xabar tahrirlab bo'lmaydi (eskirgan/klaviyurasiz).
         q.edit_message_text = AsyncMock(side_effect=RuntimeError("can't edit"))
         await G.handle_discover_callback(cb_update, UID, "disc:apply")
-        await G.handle_discover_callback(cb_update, UID, "disc:apply:yes")
 
-        # Yangi xabar yuborilishi kerak.
-        q.message.reply_text.assert_awaited()
-        sent_text = q.message.reply_text.await_args.args[0]
-        self.assertIn("GURUHLAR", sent_text)
-        # Va eskirgan skaner xabari to'liq o'chirilishi kerak.
-        q.delete_message.assert_awaited_once()
+        # Guruh bazaga qo'shildi (natija foydalanuvchiga beriladi).
+        self.assertEqual(await db.get_chats(UID), ["@aaa"])
+        alert = q.answer.await_args.args[0]
+        self.assertIn("1 ta guruh qo'shildi", alert)
 
     async def test_groups_visible_in_window_after_add(self) -> None:
         """Guruh qo'shilgachin u «💬 Guruhlar» oynasida ko'rinadi."""

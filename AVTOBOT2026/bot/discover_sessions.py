@@ -120,6 +120,18 @@ class DiscoverSession:
     selected: set[str] = field(default_factory=set)
     """Belgilangan guruhlar kalitlari (``key``)."""
 
+    added: set[str] = field(default_factory=set)
+    """**Bazaga qo'shilgan** guruhlar kalitlari (``key``).
+
+    Yangi oqimda foydalanuvchi guruh ustiga bosganda guruh **darhol**
+    bazaga qo'shiladi. Shu sababli ro'yxatdagi har bir guruh uchun
+    holat (qo'shilgan / qo'shilmagan) bilib turish kerak — aks holda
+    tugmada noto'g'ri belgi ko'rsatiladi.
+
+    Bu holat **faqat ko'rsatish uchun** — haqiqiy ro'yxat bazadagi
+    ``groups`` jadvalidadir. Sessiya tugilganda ham haqiqiy ro'yxat
+    saqlanib qoladi."""
+
     created_at: float = field(default_factory=time.time)
     """Sessiya yaratilgan vaqti."""
 
@@ -162,6 +174,39 @@ class DiscoverSession:
     def is_selected(self, key: str) -> bool:
         """Guruh belgilanganmi."""
         return key in self.selected
+
+    def is_added(self, key: str) -> bool:
+        """Guruh bazaga qo'shilganmi (joriy sessiyada)."""
+        return key in self.added
+
+    def mark_added(self, key: str) -> None:
+        """Guruh bazaga qo'shilganini belgilaydi."""
+        if key:
+            self.added.add(key)
+            self.updated_at = time.time()
+
+    def mark_removed(self, key: str) -> None:
+        """Guruh bazadan olib tashlanganini belgilaydi."""
+        if key:
+            self.added.discard(key)
+            self.updated_at = time.time()
+
+    def set_added(self, keys: set[str]) -> None:
+        """Bazadagi mavjud guruhlar to'plamini o'rnatadi.
+
+        Skaner boshlanganda chaqiriladi — bazadagi ro'yxatni ro'yxat
+        ko'rinishida to'g'ri belgilash uchun.
+        """
+        self.added = {k for k in (keys or set()) if k}
+        self.updated_at = time.time()
+
+    def not_added_groups(self) -> list[DiscoveredGroup]:
+        """Hali bazaga qo'shilmagan guruhlar (ro'yxat tartibida)."""
+        return [g for g in self.groups if g.key not in self.added]
+
+    def added_groups(self) -> list[DiscoveredGroup]:
+        """Bazaga qo'shilgan guruhlar (ro'yxat tartibida)."""
+        return [g for g in self.groups if g.key in self.added]
 
     def find(self, key: str) -> DiscoveredGroup | None:
         """Kalit bo'yicha guruhni topadi."""
