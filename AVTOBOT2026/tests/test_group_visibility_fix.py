@@ -283,19 +283,21 @@ class DiscoverApplyVerificationTests(_DatabaseTestCase):
 
 class EmptyGroupsWindowHintTests(_DatabaseTestCase):
     async def test_empty_window_mentions_scanner_results(self) -> None:
-        """Skanerda tanlangan guruhlar bo'lsa — bo'sh oynada eslatma chiqsin."""
+        """Skanerda topilgan guruhlar bo'lsa — bo'sh oynada eslatma chiqsin."""
         session = DS.start_session(
             UID, [DS.DiscoveredGroup(
                 reference="@a", title="A", key=DS.build_key("@a")
             )]
         )
-        session.selected.update({session.groups[0].key})
 
         with patch.object(DS, "get_session", return_value=session):
             text, _markup = await MG.build_groups_window(UID)
 
         self.assertIn("Sizda hali guruh yo'q", text)
-        self.assertIn("Tanlanganlarni saqlash", text)
+        # ⚠️ Yangi oqim — eski «Tanlanganlarni saqlash» emas, balki
+        # guruh ustiga bosish ko'rsatiladi.
+        self.assertNotIn("Tanlanganlarni saqlash", text)
+        self.assertIn("bosing", text)
 
     async def test_empty_window_without_session_is_unchanged(self) -> None:
         """Skaner sessiyasi yo'q bo'lsa — xabar o'zgfeitamente."""

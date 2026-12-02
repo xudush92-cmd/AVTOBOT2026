@@ -288,10 +288,10 @@ def kb_my_groups(
     menyuda mavjud. Shu yerda takror bo'lsa, foydalanuvchi bir xil
     amalni ikki joyda topadi va chalkashadi.
 
-    ``pending_selected`` — skanerda tanlangan, lekin hali qo'shilmagan
-    guruhlar soni. Noldan katta bo'lsa, «✅ Tanlanganlarni qo'shish»
-    tugmasi qo'shiladi — aks holda foydalanuvchi tanlagan guruhlarini
-    yo'qotib qo'yadi.
+    ``pending_selected`` — skanerda topilgan, lekin hali qo'shilmagan
+    guruhlar soni. Noldan katta bo'lsa, «➕ Hammasini qo'shish»
+    tugmasi qo'shiladi — aks holda foydalanuvchi skaner oynasini
+    yopib qo'ysa, topilgan guruhlarni qo'shish imkoniyatini yo'qotadi.
     """
     max_page = max(0, (len(groups) - 1) // page_size)
     page = min(max(page, 0), max_page)
@@ -325,12 +325,12 @@ def kb_my_groups(
             )
         rows.append(nav)
     if pending_selected > 0:
-        # ⚠️ Skanerda tanlangan, lekin hali qo'shilmagan guruhlar bor.
-        # Tugmasiz foydalanuvchi ularni yo'qotib qo'yadi.
+        # ⚠️ Skanerda topilgan, lekin hali qo'shilmagan guruhlar bor.
+        # Tugmasiz foydalanuvchi ularni topish oynasidan qo'shishi mumkin.
         rows.append(
             [
                 InlineKeyboardButton(
-                    f"💾 Tanlanganlarni saqlash ({pending_selected})",
+                    T.DISCOVER_ADD_ALL_BTN,
                     callback_data="mg:apply",
                 )
             ]
@@ -1918,19 +1918,29 @@ def kb_discover_groups(
     page_size: int = 15,
     total: int = 0,
     pages: int = 1,
+    added: set[str] | None = None,
 ) -> InlineKeyboardMarkup:
-    """Topilgan guruhlar ro'yxati — ✅ belgilash va sahifalash.
+    """Topilgan guruhlar ro'yxati — to'g'ridan-to'g'ri qo'shish va sahifalash.
+
+    ⚠️ **Yangi oqim:** foydalanuvchi guruh ustiga bosganda guruh
+    **darhol** bazaga qo'shiladi. Alohida «Tanlanganlarni saqlash»
+    va tasdiqlash bosqichlari **yo'q**.
+
+    Tugma belgisi holatni ko'rsatadi:
+    * ``✅`` — guruh bazaga qo'shilgan (yana bosilsa — olib tashlanadi)
+    * ``➕`` — guruh hali qo'shilmagan (bosilsa — darhol qo'shiladi)
 
     ``callback_data`` hajmi cheklangan (64 bayt) — shuning uchun guruh
     o'rniga **sessiya indeksi** ishlatiladi.
     """
     rows: list[list[InlineKeyboardButton]] = []
     offset = page * page_size
+    added_keys = added or set()
     for index, group in enumerate(groups):
         abs_index = offset + index
         key = getattr(group, "key", "") or ""
-        is_on = key in selected
-        icon = "✅" if is_on else "⬜"
+        # ✅ — qo'shilgan; ➕ — qo'shilmagan.
+        icon = "✅" if key in added_keys else "➕"
         rows.append(
             [
                 InlineKeyboardButton(
@@ -1952,20 +1962,25 @@ def kb_discover_groups(
     if nav:
         rows.append(nav)
 
-    # Har sahifada «tanlanganlarni ko'rish» — tanlangan boshqa sahifada bo'lsa.
-    count = len(selected)
-    if count:
+    # ── «Hammasini qo'shish» ──
+    # Qo'lda bosib qo'shishdan tashqari, birdan qo'shish qulayligi.
+    # Faqat hali qo'shilmagan guruhlar bo'lsa ko'rsatiladi.
+    pending = [
+        g
+        for g in groups
+        if (getattr(g, "key", "") or "") not in added_keys
+    ]
+    if pending:
         rows.append(
             [
                 InlineKeyboardButton(
-                    f"💾 Tanlanganlarni saqlash ({count})",
+                    T.DISCOVER_ADD_ALL_BTN,
                     callback_data="disc:apply",
                 )
             ]
         )
-    # ⚠️ «Bekor qilish» tanlanishni butunlay tozalaydi. Shuuning uchun
-    # undan oldin «⬅️ Guruhlar» — tanlanishni saqlab, foydalanuvchining
-    # «💬 Guruhlar» oynasiga qaytish imkonini beradi.
+    # ⚠️ «Bekor qilish» oynani tozalaydi. Shuuning uchun undan oldin
+    # «⬅️ Guruhlar» — foydalanuvchi o'z guruhlariga qaytishi mumkin.
     rows.append(
         [
             InlineKeyboardButton("⬅️ Guruhlar", callback_data="disc:groups"),

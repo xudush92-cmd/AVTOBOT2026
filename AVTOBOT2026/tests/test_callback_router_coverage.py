@@ -238,7 +238,7 @@ class DiscoverToggleTests(unittest.IsolatedAsyncioTestCase):
         return discover_sessions.start_session(UID, groups)
 
     async def test_disc_toggle_selects_group(self) -> None:
-        """`disc:toggle` — guruhni belgilashi kerak (✅ belgi chiqishi kerak)."""
+        """⚠️ Yangi oqim — `disc:toggle` guruhni **darhol** bazaga qo'shadi."""
         self._session(2)
 
         up = FakeUpdate(UID)
@@ -249,17 +249,17 @@ class DiscoverToggleTests(unittest.IsolatedAsyncioTestCase):
             up.callback_query.answers,
             "alert chiqishi kerak — callback handler'ga yetib borishi kerak",
         )
-        self.assertIn("Tanlandi", up.callback_query.answers[-1])
+        self.assertIn("qo'shildi", up.callback_query.answers[-1])
 
     async def test_disc_toggle_updates_markup(self) -> None:
-        """Belgilangan guruh ro'yxatda ✅ bilan ko'rinishi kerak."""
+        """Qo'shilgan guruh ro'yxatda ✅ bilan ko'rinishi kerak."""
         session = self._session(2)
 
         up = FakeUpdate(UID)
         up.callback_query.data = "disc:toggle:0"
         await CB.handle_callback(up, None)
 
-        self.assertIn("@guruh0", session.selected, "guruh belgilangan bo'lishi kerak")
+        self.assertIn("@guruh0", session.added, "guruh qo'shilgan bo'lishi kerak")
 
         markup = _last_markup(up)
         self.assertIsNotNone(markup, "klaviatura yangilanishi kerak")
@@ -270,7 +270,8 @@ class DiscoverToggleTests(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_disc_toggle_shows_apply_button(self) -> None:
-        """Belgilangandan keyin «Tanlanganlarni qo'shish» tugmasi paydo bo'lishi kerak."""
+        """⚠️ Yangi oqim — «Hammasini qo'shish» tugmasi qoladi,
+        lekin «Tanlanganlarni saqlash» tugmasi **yo'q**."""
         self._session(2)
 
         up = FakeUpdate(UID)
@@ -280,14 +281,19 @@ class DiscoverToggleTests(unittest.IsolatedAsyncioTestCase):
         markup = _last_markup(up)
         self.assertIsNotNone(markup, "klaviatura yangilanishi kerak")
         data = [b.callback_data for row in markup.inline_keyboard for b in row]
+        texts = [b.text for row in markup.inline_keyboard for b in row]
         self.assertIn(
             "disc:apply",
             data,
-            "belgilangandan keyin «Tanlanganlarni qo'shish» tugmasi kerak",
+            "«Hammasini qo'shish» tugmasi kerak",
+        )
+        self.assertFalse(
+            any("Tanlanganlarni saqlash" in t for t in texts),
+            f"eski «Tanlanganlarni saqlash» tugmasi bo'lmasligi kerak: {texts}",
         )
 
     async def test_disc_toggle_twice_unselects(self) -> None:
-        """Ikkinchi marta bosish — belgi olib tashlanishi kerak."""
+        """⚠️ Yangi oqim — ikkinchi marta bosish guruhni **olib tashlaydi**."""
         session = self._session(2)
 
         up = FakeUpdate(UID)
@@ -295,24 +301,23 @@ class DiscoverToggleTests(unittest.IsolatedAsyncioTestCase):
         await CB.handle_callback(up, None)
         await CB.handle_callback(up, None)
 
-        self.assertNotIn("@guruh0", session.selected)
+        self.assertNotIn("@guruh0", session.added)
+        records = await db.get_chat_records(UID)
+        self.assertEqual(records, [], "guruh bazadan o'chirilishi kerak")
 
     async def test_disc_apply_adds_selected_groups(self) -> None:
-        """«Tanlanganlarni qo'shish» — tanlangan guruhlar bazaga qo'shilishi kerak."""
+        """⚠️ Yangi oqim — «Hammasini qo'shish» barcha qo'shilmagan guruhlarni
+        qo'shadi."""
         self._session(2)
 
         up = FakeUpdate(UID)
-        up.callback_query.data = "disc:toggle:0"
-        await CB.handle_callback(up, None)
         up.callback_query.data = "disc:apply"
-        await CB.handle_callback(up, None)
-        up.callback_query.data = "disc:apply:yes"
         await CB.handle_callback(up, None)
 
         records = await db.get_chat_records(UID)
         values = [r["value"] for r in records]
-        self.assertIn("@guruh0", values, "tanlangan guruh qo'shilishi kerak")
-        self.assertNotIn("@guruh1", values, "belgilanmagan guruh qo'shilmasligi kerak")
+        self.assertIn("@guruh0", values, "guruh qo'shilishi kerak")
+        self.assertIn("@guruh1", values, "barcha guruhlar qo'shilishi kerak")
 
     async def test_disc_toggle_unknown_index_alerts(self) -> None:
         """Noto'g'ri indeks — foydalanuvchiga xabar berilishi kerak."""

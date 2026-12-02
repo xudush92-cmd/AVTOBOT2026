@@ -74,7 +74,7 @@ class _Base(unittest.IsolatedAsyncioTestCase):
 
 class PendingSelectionTests(_Base):
     async def test_empty_window_shows_apply_button(self) -> None:
-        """Bo'sh oynada tanlanish eslatmasi va tugmasi chiqishi kerak."""
+        """Bo'sh oynada skaner natijasi va «Hammasini qo'shish» tugmasi chiqishi kerak."""
         session = self._session(count=3, selected=2)
 
         with patch.object(DS, "get_session", return_value=session):
@@ -82,19 +82,25 @@ class PendingSelectionTests(_Base):
 
         self.assertIn("Sizda hali guruh yo'q", text)
         self.assertIn("<b>3</b>", text)
-        self.assertIn("<b>2</b>", text)
         buttons = [
+            btn
+            for row in markup.inline_keyboard
+            for btn in row
+            if "Hammasini qo'shish" in btn.text
+        ]
+        self.assertEqual(len(buttons), 1)
+        self.assertEqual(buttons[0].callback_data, "mg:apply")
+        # ⚠️ Eski «Tanlanganlarni saqlash» tugmasi bo'lmasligi kerak.
+        legacy = [
             btn
             for row in markup.inline_keyboard
             for btn in row
             if "Tanlanganlarni saqlash" in btn.text
         ]
-        self.assertEqual(len(buttons), 1)
-        self.assertEqual(buttons[0].callback_data, "mg:apply")
-        self.assertIn("(2)", buttons[0].text)
+        self.assertEqual(legacy, [])
 
     async def test_filled_window_also_shows_apply_button(self) -> None:
-        """Guruhlar bo'lsa ham, tanlanish ko'rinishi kerak."""
+        """Guruhlar bo'lsa ham, skaner natijasi ko'rinishi kerak."""
         await db.add_chat(UID, "@existing")
         session = self._session(count=3, selected=2)
 
@@ -102,17 +108,21 @@ class PendingSelectionTests(_Base):
             text, markup = await MG.build_groups_window(UID)
 
         self.assertNotIn("Sizda hali guruh yo'q", text)
-        self.assertIn("<b>2</b>", text)
         buttons = [
             btn
             for row in markup.inline_keyboard
             for btn in row
-            if "Tanlanganlarni saqlash" in btn.text
+            if "Hammasini qo'shish" in btn.text
         ]
         self.assertEqual(len(buttons), 1)
 
     async def test_no_selection_no_button(self) -> None:
-        """Tanlanish yo'q bo'lsa — tugma chiqmasligi kerak."""
+        """⚠️ Yangi oqim — tugma «qo'shilmagan» guruhlar uchun chiqadi.
+
+        Eski oqimda «belgilangan» guruhlar hisoblanardi; endi — bazaga
+        qo'shilmagan guruhlar. `_session(selected=0)` da hech bir guruh
+        qo'shilmagan, demak tugma chiqishi kerak.
+        """
         session = self._session(count=3, selected=0)
 
         with patch.object(DS, "get_session", return_value=session):
@@ -122,7 +132,23 @@ class PendingSelectionTests(_Base):
             btn
             for row in markup.inline_keyboard
             for btn in row
-            if "Tanlanganlarni saqlash" in btn.text
+            if "Hammasini qo'shish" in btn.text
+        ]
+        self.assertEqual(len(buttons), 1)
+
+    async def test_all_groups_added_no_button(self) -> None:
+        """Barcha guruhlar allaqachon qo'shilgan — tugma chiqmasligi kerak."""
+        session = self._session(count=3, selected=3)
+        session.set_added({g.key for g in session.groups})
+
+        with patch.object(DS, "get_session", return_value=session):
+            _text, markup = await MG.build_groups_window(UID)
+
+        buttons = [
+            btn
+            for row in markup.inline_keyboard
+            for btn in row
+            if "Hammasini qo'shish" in btn.text
         ]
         self.assertEqual(buttons, [])
 
@@ -135,16 +161,17 @@ class PendingSelectionTests(_Base):
             btn
             for row in markup.inline_keyboard
             for btn in row
-            if "Tanlanganlarni saqlash" in btn.text
+            if "Hammasini qo'shish" in btn.text
         ]
         self.assertEqual(buttons, [])
 
 
 class ApplyFromGroupsWindowTests(_Base):
     async def test_mg_apply_adds_selected_groups(self) -> None:
-        """«Guruhlar» oynasidagi tugma tanlangan guruhlarni qo'shishi kerak.
+        """«Guruhlar» oynasidagi tugma qo'shilmagan guruhlarni qo'shishi kerak.
 
-        Oqim ikki bosqichli: avval tasdiqlash oynasi, keyin saqlash.
+        ⚠️ Yangi oqim — tasdiqlash bosqichi yo'q: tugma bosilganda
+        guruhlar **darhol** bazaga yoziladi.
         """
         session = self._session(count=2, selected=2)
 
@@ -163,11 +190,8 @@ class ApplyFromGroupsWindowTests(_Base):
 
         with patch.object(DS, "get_session", return_value=session):
             await MG.handle_my_groups_callback(update, UID, "mg:apply")
-            # 1) Hali saqlanmadi — faqat tasdiqlash so'raldi.
-            self.assertEqual(await db.get_chat_records(UID), [])
-            # 2) Tasdiqlash — endi saqlanadi.
-            await G.handle_discover_callback(update, UID, "disc:apply:yes")
 
+        # ⚠️ Tasdiqlash yo'q — darhol saqlanadi.
         rows = await db.get_chat_records(UID)
         self.assertEqual(len(rows), 2)
         self.assertEqual(
@@ -177,8 +201,11 @@ class ApplyFromGroupsWindowTests(_Base):
         self.assertEqual(rows[0]["title"], "Guruh 0")
 
     async def test_mg_apply_without_selection_shows_hint(self) -> None:
-        """Tanlanish yo'q bo'lsa — foydalanuvchiga eslatma beriladi."""
+        """⚠️ Yangi oqim — qo'shish uchun yangi guruh yo'q bo'lsa,
+        foydalanuvchiga eslatma beriladi va hech narsa qo'shilmaydi."""
         session = self._session(count=2, selected=0)
+        # ⚠️ Hammasi allaqachon qo'shilgan — qo'shish uchun yangi guruh yo'q.
+        session.set_added({g.key for g in session.groups})
 
         answer = AsyncMock()
         callback = SimpleNamespace(
@@ -198,7 +225,7 @@ class ApplyFromGroupsWindowTests(_Base):
 
         answer.assert_awaited()
         alert = answer.await_args.args[0]
-        self.assertIn("belgilanmagan", alert)
+        self.assertIn("topilmadi", alert)
         self.assertEqual(await db.get_chat_records(UID), [])
 
 
@@ -299,10 +326,10 @@ class ScannerGroupsButtonTests(_Base):
 
 
 class ApplyConfirmationTests(_Base):
-    """Ikki bosqichli oqim: tasdiqlash → saqlash."""
+    """⚠️ Yangi oqim: tasdiqlash bosqichi yo'q — to'g'ridan-to'g'ri qo'shish."""
 
-    async def test_first_click_asks_confirmation(self) -> None:
-        """Birinchi bosilishda hech narsa saqlanmasligi kerak."""
+    async def test_apply_adds_groups_immediately(self) -> None:
+        """«Hammasini qo'shish» — guruhlar darhol bazaga yoziladi."""
         self._session(count=2, selected=2)
 
         edit = AsyncMock()
@@ -319,26 +346,13 @@ class ApplyConfirmationTests(_Base):
 
         await G.handle_discover_callback(update, UID, "disc:apply")
 
-        # Hali saqlanmagan.
-        self.assertEqual(await db.get_chat_records(UID), [])
-        # Tasdiqlash oynasi ochilgan.
-        edit.assert_awaited()
-        text = edit.await_args.args[0]
-        self.assertIn("saqlash", text.lower())
-        self.assertIn("Guruh 0", text)
-        self.assertIn("Guruh 1", text)
-        # Ha/Yo'q tugmalari bor.
-        markup = edit.await_args.kwargs.get("reply_markup")
-        datas = [
-            btn.callback_data
-            for row in markup.inline_keyboard
-            for btn in row
-        ]
-        self.assertIn("disc:apply:yes", datas)
-        self.assertIn("disc:apply:no", datas)
+        # ⚠️ Tasdiqlash oynasi yo'q — darhol saqlanadi.
+        rows = await db.get_chat_records(UID)
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(sorted(r["value"] for r in rows), ["@g0", "@g1"])
 
     async def test_confirmation_yes_saves_groups(self) -> None:
-        """«✅ Ha, saqla» — guruhlar bazaga yoziladi."""
+        """«✅ Ha, saqla» (eski belgi) — guruhlar bazaga yoziladi."""
         self._session(count=2, selected=2)
 
         callback = SimpleNamespace(
@@ -380,27 +394,37 @@ class ApplyConfirmationTests(_Base):
         await G.handle_discover_callback(update, UID, "disc:apply:no")
 
         self.assertEqual(await db.get_chat_records(UID), [])
-        # Sessiya tozalandi — qayta tanlash kerak.
+        # Sessiya tozalandi — qayta skaner kerak.
         self.assertIsNone(DS.get_session(UID))
 
     async def test_save_button_text_is_clear(self) -> None:
-        """Tugma matni aniq bo'lishi kerak — «saqlash» deishi kerak."""
+        """⚠️ Yangi oqim — eski «💾 saqlash» tugmasi yo'q,
+        «➕ Hammasini qo'shish» bor."""
         from bot import keyboards as KB
 
         session = self._session(count=2, selected=2)
-        markup = KB.kb_discover_groups(session.groups, session.selected)
+        markup = KB.kb_discover_groups(
+            session.groups, session.selected, added=session.added
+        )
         buttons = [
             btn
             for row in markup.inline_keyboard
             for btn in row
             if "saqlash" in btn.text
         ]
-        self.assertEqual(len(buttons), 1)
-        self.assertIn("💾", buttons[0].text)
-        self.assertIn("(2)", buttons[0].text)
+        self.assertEqual(buttons, [])
+
+        add_all = [
+            btn
+            for row in markup.inline_keyboard
+            for btn in row
+            if "Hammasini qo'shish" in btn.text
+        ]
+        self.assertEqual(len(add_all), 1)
+        self.assertEqual(add_all[0].callback_data, "disc:apply")
 
     async def test_groups_window_save_button_text(self) -> None:
-        """«Guruhlar» oynasidagi tugma ham «saqlash» deishi kerak."""
+        """«Guruhlar» oynasidagi tugma ham yangi nom bilan chiqishi kerak."""
         session = self._session(count=3, selected=2)
 
         with patch.object(DS, "get_session", return_value=session):
@@ -412,18 +436,26 @@ class ApplyConfirmationTests(_Base):
             for btn in row
             if "saqlash" in btn.text
         ]
-        self.assertEqual(len(buttons), 1)
-        self.assertIn("(2)", buttons[0].text)
+        self.assertEqual(buttons, [])
+
+        add_all = [
+            btn
+            for row in markup.inline_keyboard
+            for btn in row
+            if "Hammasini qo'shish" in btn.text
+        ]
+        self.assertEqual(len(add_all), 1)
+        self.assertEqual(add_all[0].callback_data, "mg:apply")
 
     async def test_scanner_header_explains_last_button(self) -> None:
-        """Skaner matni oxiridagi tugmani tushuntirishi kerak."""
+        """Skaner matni guruh ustiga bosishni tushuntirishi kerak."""
         from bot import texts as T
 
         header = T.DISCOVER_PICK_HEADER.format(
-            total=3, page=1, pages=1, selected=2
+            total=3, page=1, pages=1, added=2
         )
-        self.assertIn("saqlash", header.lower())
-        self.assertIn("pastidagi", header.lower())
+        self.assertIn("bosing", header.lower())
+        self.assertNotIn("saqlash", header.lower())
 
 
 if __name__ == "__main__":

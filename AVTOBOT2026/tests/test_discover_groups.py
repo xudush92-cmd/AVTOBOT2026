@@ -240,13 +240,19 @@ class DiscoverGroupsTestCase(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("@news_channel", refs)
         self.assertNotIn("@my_own_channel", refs)
         self.assertNotIn("-100555", refs)
-        # Hech biri belgilangan emas.
+        # ⚠️ Yangi oqim — allaqachon qo'shilgan guruh ham ro'yxatda
+        # ko'rinadi (✅ belgisi bilan), chunki foydalanuvchi uni olib
+        # tashlay olishi kerak.
+        self.assertIn("@existing", refs)
+        # Hech biri belgilangan emas (yangi oqimda belgilash yo'q).
         self.assertEqual(len(selection.selected), 0)
 
         # Ro'yxat xabari chiqadi.
         header = status.edit_text.await_args.args[0]
         self.assertIn("Guruhlar ro'yxati", header)
-        self.assertIn("Topilgan guruh: 2 ta", header)
+        self.assertIn("Topilgan guruh: 3 ta", header)
+        # Qo'shilgan guruh soni ko'rsatiladi.
+        self.assertIn("✅ Qo'shilgan: 1 ta", header)
 
     async def test_cooldown_blocks_second_scan(self) -> None:
         channel = _channel(2002, username="one")

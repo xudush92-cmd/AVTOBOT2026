@@ -1333,3 +1333,75 @@ telefon raqam va foydalanuvchi nomlari ham maxfiy ma'lumot.
 
 > 📌 Konflikt faqat `TUZATISH_ROYXATI.md` (hujjat) da bo'ldi — kod
 > to'g'ri auto-merge bo'ldi. Hujjat tartibi: PR #50 → #51 → #52.
+
+---
+
+## 🔧 PR #53 — Skaner: to'g'ridan-to'g'ri qo'shish (1 qadam)
+
+### Muammo
+
+Skanerda guruh qo'shish **uchta** alohida qadamdan iborat edi:
+
+1. guruhni ✅ bilan **belgilash**;
+2. «💾 Tanlanganlarni saqlash» tugmasini **bosish**;
+3. «✅ Ha, saqla» tasdig'ini **bosish**.
+
+Bu chalkash edi va eng ko'p uchraydigan xato — ikkinchi qadamni
+bosib qo'yish: foydalanuvchi guruhni belgilagan, lekin «saqlash»
+tugmasini bosmagan holda oynani yopgan. Natija — guruhlar
+«yo'qoldi», foydalanuvchi esa «guruhlar yo'q» deb o'yladi.
+
+### Yechim
+
+Guruh ustiga **bosish** — uni darhol qo'shadi:
+
+| Tugma | Natija |
+|---|---|
+| `➕ Guruh nomi` | Guruh **bazaga qo'shiladi** → «✅ Guruh nomi qo'shildi» |
+| `✅ Guruh nomi` (yana bosilsa) | Guruh **olib tashlanadi** → «🗑 Guruh nomi olib tashlandi» |
+
+Alohida «saqlash» va tasdiqlash bosqichlari **yo'q**. Qo'shish
+natijasi foydalanuvchiga **darhol** yetkaziladi.
+
+Qo'shimcha qulaylik uchun «➕ Hammasini qo'shish» tugmasi saqlanadi
+— u skanerdagi barcha qo'shilmagan guruhlarni birdan qo'shadi.
+
+### Xavfsizlik
+
+* **Mavjud guruhlar joyida qoladi.** Eski tartibda qo'shilgan
+  guruhlar hech qanday o'zgarishsiz saqlanadi (`apply_selected_groups`
+  faqat `add_chat` chaqiradi — o'chirish yo'q).
+* **Baza sxemasiga tegilmaydi** — yangi jadval/ustun yo'q.
+* **Guruh limiti** nazorat qilinadi (limit to'lsa — qo'shilmaydi,
+  foydalanuvchiga xabar beriladi).
+* **Xatoda foydalanuvchi javobsiz qolmaydi** — baza amali alohida
+  ushlanadi, xabar beriladi.
+* **Allaqachon qo'shilgan guruhlar skanerda ko'rinadi** (✅ belgisi
+  bilan) — foydalanuvchi ularni olib tashlay olishi kerak.
+* «Guruhlar» oynasidan o'chirilgan guruh skaner holatida ham
+  `➕` ga qaytadi (belgi xatosi bo'lmaydi).
+
+### O'zgargan fayllar
+
+| Fayl | Nima |
+|---|---|
+| `bot/discover_sessions.py` | `DiscoverSession.added` — guruh holati; `mark_added/mark_removed/set_added/not_added_groups` |
+| `bot/groups.py` | `toggle_group_direct()` — to'g'ridan-to'g'ri qo'shish/o'chirish; `add_all_groups_direct()` — hammasini qo'shish |
+| `bot/keyboards.py` | Tugma belgisi `✅`/`➕`; «Hammasini qo'shish» |
+| `bot/my_groups.py` | `mg:apply` — to'g'ridan-to'g'ri; `mg:del` skaner holatini yangilaydi |
+| `bot/texts.py` | Yangi matnlar; eski «saqlash» matnlari olib tashlandi |
+
+### Tekshiruv
+
+| Tekshiruv | Natija |
+|---|---|
+| Yangi test (`tests/test_discover_direct_add.py`) | **16 passed** |
+| To'liq pytest | **817 passed**, 70 subtest |
+| To'liq unittest | **817 OK** |
+| Ruff (baseline diff) | **bo'sh** — yangi xato yo'q |
+| `compileall` | **OK** |
+| Live-simulyatsiya (`tests/live_sim_direct_add.py`) | **exit 0** — eski guruhlar saqlanadi |
+
+> 📌 **Eski oqim qo'llab-quvvatlanadi.** `disc:apply:yes` / `:no`
+> belgilari va `apply_selected_groups()` ishlashda qoldi — eski
+> xabarlarda bosilgan tugmalar ham xato qilmaydi.

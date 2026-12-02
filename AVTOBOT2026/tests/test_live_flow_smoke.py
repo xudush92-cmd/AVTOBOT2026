@@ -118,9 +118,13 @@ class LiveFlowSmokeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(await db.get_chat_records(UID)), 1)
 
     async def test_selection_not_lost_when_switching_to_groups_window(self) -> None:
-        """Skanerdan «Guruhlar» oynasiga o'tsa — tanlanish saqlanadi va
-        foydalanuvchi u yerda ham qo'shishi mumkin bo'ladi."""
-        # 1) Skaner topdi va foydalanuvchi 2 ta guruhni tanladi.
+        """Skanerdan «Guruhlar» oynasiga o'tsa — sessiya saqlanadi va
+        foydalanuvchi u yerda ham qo'shishi mumkin bo'ladi.
+
+        ⚠️ Yangi oqim — tanlash yo'q, guruh ustiga bosish to'g'ridan-to'g'ri
+        qo'shadi. Bu test «Guruhlar» oynasidan qo'shish oqimini tekshiradi.
+        """
+        # 1) Skaner topdi.
         session = DS.start_session(
             UID,
             [
@@ -136,7 +140,6 @@ class LiveFlowSmokeTests(unittest.IsolatedAsyncioTestCase):
                 ),
             ],
         )
-        session.selected.update({session.groups[0].key, session.groups[1].key})
 
         # 2) Foydalanuvchi «⬅️ Guruhlar» ni bosdi.
         disc_callback = SimpleNamespace(
@@ -152,21 +155,21 @@ class LiveFlowSmokeTests(unittest.IsolatedAsyncioTestCase):
 
         await G.handle_discover_callback(disc_update, UID, "disc:groups")
 
-        # Tanlanish saqlanib qoldi.
-        self.assertEqual(len(session.selected), 2)
+        # Sessiya saqlanib qoldi.
+        self.assertEqual(len(session.groups), 2)
 
-        # 3) «Guruhlar» oynasida tanlanish ko'rinadi va tugma chiqadi.
+        # 3) «Guruhlar» oynasida «Hammasini qo'shish» tugmasi chiqadi.
         text, markup = await MG.build_groups_window(UID)
         self.assertIn("Sizda hali guruh yo'q", text)
         buttons = [
             btn
             for row in markup.inline_keyboard
             for btn in row
-            if "Tanlanganlarni saqlash" in btn.text
+            if "Hammasini qo'shish" in btn.text
         ]
         self.assertEqual(len(buttons), 1)
 
-        # 4) Shu tugmani bosdi — guruhlar qo'shildi.
+        # 4) Shu tugmani bosdi — guruhlar **darhol** qo'shildi.
         mg_callback = SimpleNamespace(
             data="mg:apply",
             message=None,
@@ -180,8 +183,6 @@ class LiveFlowSmokeTests(unittest.IsolatedAsyncioTestCase):
         )
 
         await MG.handle_my_groups_callback(mg_update, UID, "mg:apply")
-        # Tasdiqlash — foydalanuvchi «✅ Ha, saqla» ni bosadi.
-        await G.handle_discover_callback(mg_update, UID, "disc:apply:yes")
 
         rows = await db.get_chat_records(UID)
         self.assertEqual(len(rows), 2)

@@ -137,22 +137,22 @@ async def build_groups_window(
     pending = DS.get_session(uid)
     pending_selected = 0
     pending_found = 0
+    pending_added = 0
     if pending is not None and getattr(pending, "groups", None):
         pending_found = len(pending.groups)
         pending_selected = len(getattr(pending, "selected", set()) or set())
+        pending_added = len(getattr(pending, "added", set()) or set())
+        # ⚠️ **Yangi oqim:** «Hammasini qo'shish» tugmasi faqat qo'shilmagan
+        # guruhlar uchun ko'rsatiladi — allaqachon qo'shilganlar takror
+        # ko'rsatilmasligi kerak.
+        pending_selected = max(0, pending_found - pending_added)
 
     if not groups:
         text = T.GROUPS_PENDING_NONE
         if pending_found:
-            if pending_selected:
-                text += "\n\n" + T.GROUPS_PENDING_SELECTED.format(
-                    found=pending_found,
-                    selected=pending_selected,
-                )
-            else:
-                text += "\n\n" + T.GROUPS_PENDING_NOT_SELECTED.format(
-                    found=pending_found,
-                )
+            text += "\n\n" + T.GROUPS_PENDING_TIP.format(
+                found=pending_found,
+            )
         if note:
             text = f"{note}\n\n{text}"
         return text, KB.kb_my_groups([], 0, pending_selected=pending_selected)
@@ -181,11 +181,12 @@ async def build_groups_window(
         f"{links_block}\n\n"
         "Quyidagi <b>🗑</b> tugmalari orqali guruhni o'chirish mumkin."
     )
-    if pending_selected:
-        # ⚠️ Tanlangan guruhlar hali qo'shilmagan — ogohlantirish.
-        text += "\n\n" + T.GROUPS_PENDING_SELECTED.format(
+    if pending_found and pending_selected:
+        # ⚠️ Eski oqimda belgilangan, lekin qo'shilmagan guruhlar bor.
+        # Yangi oqimda belgilash o'rniga to'g'ridan-to'g'ri qo'shish bor,
+        # shuning uchun foydalanuvchiga yangi ko'rsatma beriladi.
+        text += "\n\n" + T.GROUPS_PENDING_TIP.format(
             found=pending_found,
-            selected=pending_selected,
         )
     if note:
         text = f"{note}\n\n{text}"
@@ -457,23 +458,16 @@ async def handle_my_groups_callback(
         return
 
     if action == "apply":
-        # ⚠️ Skanerda tanlangan, lekin hali qo'shilmagan guruhlarni
-        # to'g'ridan-to'g'ri qo'shamiz. Foydalanuvchi "Tanlanganlarni
-        # saqlash" tugmasini skaner oynasida topib bosmasdan, bu
-        # oynadan ham qo'shishi mumkin bo'ladi.
+        # ⚠️ **Yangi oqim** — skanerdagi barcha qo'shilmagan guruhlarni
+        # birdan bazaga qo'shamiz. Foydalanuvchi "Guruhlar" oynasidan
+        # ham to'g'ridan-to'g'ri qo'shishi mumkin.
         from bot import groups as G
 
         session = DS.get_session(uid)
         if session is None:
             await q.answer(T.DISCOVER_PICK_EXPIRED, show_alert=True)
             return
-        selected = session.selected_groups()
-        if not selected:
-            await q.answer(T.DISCOVER_APPLY_NONE, show_alert=True)
-            return
-        # ⚠️ Tasdiqlash — foydalanuvchi aniq «ha, saqla» deishi kerak.
-        await q.answer()
-        await G.ask_apply_confirmation(update, uid, selected)
+        await G.add_all_groups_direct(update, uid, session)
         return
 
     if action == "back":
@@ -541,6 +535,15 @@ async def handle_my_groups_callback(
             # O'chirish izi logga yoziladi — keyin "guruhlar yo'q" holatida
             # nima bo'lganini tekshirish mumkin bo'ladi.
             log(f"🗑 {uid} guruh o'chirildi (foydalanuvchi): {group['value']}")
+            # ⚠️ Skaner sessiyasi (agar ochiq bo'lsa) ham yangilanadi —
+            # aks holda skaner oynasida o'chirilgan guruh `✅` belgisi bilan
+            # ko'rinib turadi va foydalanuvchi uni qayta bosib
+            # "olib tashlandi" xabarini oladi.
+            session = DS.get_session(uid)
+            if session is not None:
+                key = DS.build_key(str(group["value"] or ""))
+                if key:
+                    session.mark_removed(key)
         await q.answer(
             f"🗑 O'chirildi: {group_label(group)}" if removed else "❌ O'chirilmadi",
             show_alert=True,
