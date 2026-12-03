@@ -11,6 +11,7 @@ Tugmalar:
 
 from __future__ import annotations
 
+import contextlib
 
 from telegram import Update
 
@@ -18,7 +19,7 @@ from bot import action_tokens
 from bot import keyboards as KB
 from bot import texts as T
 from core import database as db
-from core.errlog import log_gap
+from core.errlog import log_error, log_gap
 from core.logger import log
 from core.utils import reply_text_safe, start_of_local_day_ts
 from worker.client_pool import PoolBusyError, SessionInvalidError
@@ -227,10 +228,51 @@ async def handle_stop(update: Update) -> None:
 
 
 # ─────────────────────────────────────────────────────────────────────────
+# 🔍 TEKSHIRUV
+# ─────────────────────────────────────────────────────────────────────────
+async def handle_check(update: Update, uid: int) -> None:
+    """«🔍 Tekshiruv» — foydalanuvchi holatini mustaqil tekshiradi.
+
+    ⚠️ **Xavfsiz:** hech qanday xabar yuborilmaydi, hech qanday holat
+    o'zgartirmaydi — faqat Telegram'dan **o'qish** so'rovlari
+    (``get_me``, ``get_permissions``).
+    """
+    from bot import diagnostics as D
+
+    # Avval «tekshirilmoqda...» — guruhlar tekshiruvi biroz vaqt oladi.
+    await update.message.reply_text("🔍 Tekshirilmoqda...")
+
+    try:
+        result = await D.run_check(uid)
+    except Exception as exc:  # noqa: BLE001 — foydalanuvchi javobsiz qolmasin
+        log_error(
+            uid,
+            "Tekshiruv oynasi",
+            exc,
+            action="check",
+        )
+        with contextlib.suppress(Exception):
+            await update.message.reply_text(T.GENERIC_ERROR)
+        return
+
+    report = D.format_check_report(result)
+    with contextlib.suppress(Exception):
+        await update.message.reply_text(
+            report,
+            reply_markup=await KB.kb_main_for(uid),
+        )
+
+
+# ─────────────────────────────────────────────────────────────────────────
 # START TASDIQLANGANDA (callback)
 # ─────────────────────────────────────────────────────────────────────────
 async def check_start_session(uid: int, session: str) -> tuple[bool, str]:
-    """Start'da bitta get_me bilan sessiyani tekshiradi, uni hech qachon o'chirmaydi."""
+    """Start'da bitta get_me bilan sessiyani tekshiradi, uni hech qachon o'chirmaydi.
+
+    ⚠️ **Aqlli xatolar:** foydalanuvchiga umumiy «Xatolik yuz berdi»
+    o'rniga aniq sabab ko'rsatiladi (bloklangan akkaunt, FloodWait,
+    bekor qilingan sessiya, band tizim).
+    """
     from worker.worker import client_pool
 
     if not client_pool:
@@ -240,6 +282,35 @@ async def check_start_session(uid: int, session: str) -> tuple[bool, str]:
     except SessionInvalidError:
         return False, T.START_SESSION_INVALID
     except PoolBusyError:
+        return False, T.START_SESSION_RETRY
+    except Exception as exc:  # noqa: BLE001 — aniq sababni aniqlash
+        # Telethon xatolari turi bo'yicha ajratiladi: bloklangan akkaunt
+        # bilan vaqtincha band farqi muhim — ulardan chora turladi.
+        from bot import diagnostics as D
+
+        error = D.session_error_of(exc)
+        if error == "banned":
+            log(
+                f"▶️ Start: {uid} — akkaunt bloklangan "
+                f"({type(exc).__name__})",
+                "error",
+            )
+            return False, T.START_ERR_BANNED
+        if error == "flood":
+            log(
+                f"▶️ Start: {uid} — FloodWait ({type(exc).__name__})",
+                "warning",
+            )
+            return False, T.START_ERR_FLOOD
+        if error == "invalid":
+            return False, T.START_SESSION_INVALID
+        if error == "busy":
+            return False, T.START_BUSY
+        log(
+            f"▶️ Start: {uid} — sessiya tekshiruvida xato "
+            f"({type(exc).__name__})",
+            "warning",
+        )
         return False, T.START_SESSION_RETRY
     return True, ""
 
@@ -404,6 +475,11 @@ async def route_menu_button(update: Update, text: str) -> bool:
     # 👥 Referal
     if text == T.BTN_REFERRAL:
         await R.show_referral(update)
+        return True
+
+    # 🔍 Tekshiruv — holatni mustaqil tekshirish (faqat o'qish).
+    if text == T.BTN_CHECK:
+        await handle_check(update, uid)
         return True
 
     # 👥 Jamoam — jamoa admini uchun panel, oddiy a'zo uchun jamoa kartasi

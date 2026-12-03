@@ -1927,3 +1927,68 @@ def member_expired(user: dict) -> bool:
     from core.utils import is_expired
 
     return is_expired(expires)
+
+
+# ─────────────────────────────────────────────────────────────────────────
+# 🔍 TEKSHIRUV (PR #54) — foydalanuvchi holatini mustaqil tekshirish
+# ─────────────────────────────────────────────────────────────────────────
+BTN_CHECK = "🔍 Tekshiruv"
+
+CHECK_HEADER = "🔍 <b>TEKSHIRUV</b>\n"
+
+CHECK_BOT_OK = "✅ Bot ishlayapti"
+CHECK_BOT_BAD = "❌ Bot javob bermayapti"
+
+CHECK_SESSION_OK = "✅ Telegram akkauntingiz ulangan"
+CHECK_SESSION_MISSING = "❌ Telegram sessiyangiz yo'q"
+CHECK_SESSION_INVALID = (
+    "❌ Telegram sessiyangiz yaroqsiz (bekor qilingan yoki boshqa akkaunt)\n"
+    "   💡 Qaytadan 🔑 Login qiling"
+)
+CHECK_SESSION_BANNED = (
+    "❌ Telegram akkauntingiz bloklangan\n"
+    "   💡 Admin bilan bog'laning — akkauntni tiklash kerak"
+)
+CHECK_SESSION_FLOOD = (
+    "⏳ Telegram vaqtincha javob bermayapti (FloodWait)\n"
+    "   💡 Bir necha daqiqadan keyin qayta tekshiring"
+)
+CHECK_SESSION_BUSY = "⏳ Tizim band — bir oz kuting va qayta urinib ko'ring"
+CHECK_SESSION_ERROR = "❌ Sessiyani tekshirib bo'lmadi"
+
+CHECK_POSTS_OK = "✅ Xabarlar: {count} ta"
+CHECK_POSTS_NONE = "⚠️ Xabar yo'q — e'lon yuborish uchun post qo'shing"
+CHECK_GROUPS_OK = "✅ Guruhlar: {count} ta"
+CHECK_GROUPS_NONE = "⚠️ Guruh yo'q — «🔍 Guruhlarni topish» orqali qo'shing"
+CHECK_INTERVAL = "✅ Interval: {interval} daqiqa"
+
+CHECK_GROUPS_HEADER = "\n⚠️ <b>{count} ta guruhga yozib bo'lmaydi:</b>"
+CHECK_GROUP_LINE = "   • {title} — {reason}"
+CHECK_GROUPS_TIMEOUT = (
+    "\n⚠️ Guruhlar tekshirilmadi (Telegram sekin javob berdi). "
+    "Keyinroq qayta tekshiring."
+)
+CHECK_GROUPS_SKIPPED = (
+    "\nℹ️ Guruhlar tekshirilmadi (Telegram bilan bog'lanib bo'lmadi)."
+)
+
+CHECK_ALL_OK = (
+    "\n✅ Hammasi joyida. E'lon yuborish tayyor."
+)
+CHECK_HINT = (
+    "\n💡 Muammoli guruhni «💬 Guruhlar» oynasidan 🗑 bilan o'chirib, "
+    "qayta qo'shing."
+)
+CHECK_SAFE_NOTE = (
+    "\n\n<i>ℹ️ Tekshiruv hech narsa yubormadi — faqat o'qidi.</i>"
+)
+
+# ── Start'ni aqlli qilish: aniq xato sabablari ──
+START_ERR_BANNED = (
+    "🚫 Telegram akkauntingiz bloklangan.\n\n"
+    "💡 Admin bilan bog'laning — akkauntni tiklash kerak."
+)
+START_ERR_FLOOD = (
+    "⏳ Telegram vaqtincha javob bermayapti (FloodWait).\n\n"
+    "💡 Sessiya saqlandi. Bir necha daqiqadan keyin Start'ni qayta bosing."
+)

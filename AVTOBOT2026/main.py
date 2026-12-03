@@ -96,6 +96,7 @@ MENU_BUTTONS = frozenset(
         T.BTN_TIMER,
         T.BTN_INTERVAL,
         T.BTN_REFERRAL,
+        T.BTN_CHECK,
         T.BTN_TEAM_ADMIN,
         T.BTN_TEAM_MENU,
         T.BTN_TEAM_PICK,

@@ -89,9 +89,13 @@ class LegacyMenusRemovedTests(unittest.TestCase):
         self.assertIn("rasm", T.ASK_ADD_POST.lower())
 
     def test_main_menu_is_minimal(self) -> None:
-        """Asosiy menyu — sizning talabingizdagi 8 tugma."""
+        """Asosiy menyu — sizning talabingizdagi 8 tugma + «🔍 Tekshiruv».
+
+        ⚠️ PR #54 — holatni mustaqil tekshirish tugmasi qo'shildi
+        (Start/Stop ostida, o'z qatorida).
+        """
         rows = KB.kb_main().keyboard
-        self.assertEqual(len(rows), 4, "asosiy menyu 4 qator bo'lishi kerak")
+        self.assertEqual(len(rows), 5, "asosiy menyu 5 qator bo'lishi kerak")
         flat = [b.text for r in rows for b in r]
         self.assertEqual(
             flat,
@@ -104,7 +108,18 @@ class LegacyMenusRemovedTests(unittest.TestCase):
                 T.BTN_DEL_POST,
                 T.BTN_INTERVAL,
                 T.BTN_REFERRAL,
+                T.BTN_CHECK,
             ],
+        )
+
+    def test_check_button_is_last(self) -> None:
+        """«🔍 Tekshiruv» — oxirida, o'z qatorida (Start/Stop tegilmaydi)."""
+        rows = KB.kb_main().keyboard
+        self.assertEqual([b.text for b in rows[-1]], [T.BTN_CHECK])
+        # Start/Stop birinchi qatorda — o'zgarish yo'q.
+        self.assertEqual(
+            [b.text for b in rows[0]],
+            [T.BTN_START, T.BTN_STOP],
         )
 
     def test_team_member_gets_team_button(self) -> None:
