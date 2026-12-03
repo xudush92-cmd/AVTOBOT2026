@@ -66,6 +66,8 @@ def kb_main(
             KeyboardButton(T.BTN_INTERVAL),
             KeyboardButton(T.BTN_REFERRAL),
         ],
+        # 🔍 Tekshiruv — holatni mustaqil tekshirish (xavfsiz, o'qish).
+        [KeyboardButton(T.BTN_CHECK)],
     ]
     # Jamoa adminiga — o'z jamoasini boshqarish tugmasi.
     if team_admin or team_member:

@@ -1405,3 +1405,81 @@ Qo'shimcha qulaylik uchun «➕ Hammasini qo'shish» tugmasi saqlanadi
 > 📌 **Eski oqim qo'llab-quvvatlanadi.** `disc:apply:yes` / `:no`
 > belgilari va `apply_selected_groups()` ishlashda qoldi — eski
 > xabarlarda bosilgan tugmalar ham xato qilmaydi.
+
+---
+
+## 🔧 PR #54 — 🔍 Tekshiruv oynasi + Start'ni aqlli qilish
+
+### Muammo
+
+Foydalanuvchi o'z holatini **mustaqil tekshira olmasdi**:
+
+* Sessiya o'lgan, akkaunt bloklangan yoki guruhga yozib bo'lmasligi
+  faqat **ish jarayonida** (post yuborish paytida) xabar bilan
+  ma'lum bo'lardi;
+* Bot **ishlamayotgan** paytdagi holat ko'rinmasdi;
+* Start bosilganda xato bo'lsa, foydalanuvchi umumiy
+  «Xatolik yuz berdi» xabarini olardi — **sabab aniq emas**.
+
+### Yechim
+
+**1. «🔍 Tekshiruv» tugmasi** (asosiy menyuda, Start/Stop ostida)
+
+Foydalanuvchi o'zi bosadi va aniq holatni ko'radi:
+
+```
+🔍 TEKSHIRUV
+
+✅ Bot ishlayapti
+✅ Telegram akkauntingiz ulangan
+✅ Xabarlar: 2 ta
+✅ Guruhlar: 5 ta
+✅ Interval: 60 daqiqa
+
+⚠️ 1 ta guruhga yozib bo'lmaydi:
+   • Guruh A — yozish huquqi yo'q
+
+💡 Muammoli guruhni «💬 Guruhlar» oynasidan 🗑 bilan o'chirib, qayta qo'shing.
+```
+
+**2. Start'ni aqlli qilish**
+
+Start xato bo'lsa, endi umumiy xabar o'rniga **aniq sabab**:
+bloklangan akkaunt / FloodWait / bekor qilingan sessiya / band tizim.
+
+### ⚠️ Xavfsizlik (eng muhim talab)
+
+Tekshiruv **hech qanday o'zgarish qilmaydi**:
+
+| Nima | Holat |
+|---|---|
+| Telegram'ga xabar yuborish | ❌ **Yo'q** — faqat `get_me` va `get_permissions` (o'qish) |
+| `running` belgisi | ❌ O'zgarmaydi |
+| Guruhlar / postlar / interval | ❌ O'zgarmaydi |
+| Akkauntga ta'sir (bloklanish xavfi) | ❌ **Yo'q** |
+
+Tekshiruv faqat foydalanuvchi **o'zi** bosgan paytda ishlaydi.
+
+### O'zgargan fayllar
+
+| Fayl | Nima |
+|---|---|
+| `bot/diagnostics.py` | **Yangi** — tekshiruv mantiqi (`run_check`, `check_session`, `check_groups`) |
+| `bot/menu.py` | `handle_check()` + router; `check_start_session()` — aniq xatolar |
+| `bot/keyboards.py` | «🔍 Tekshiruv» tugmasi (Start/Stop ostida) |
+| `bot/texts.py` | Tekshiruv matnlari + aniq Start xatolari |
+| `main.py` | `MENU_BUTTONS` ga `BTN_CHECK` qo'shildi |
+
+### Tekshiruv
+
+| Tekshiruv | Natija |
+|---|---|
+| Yangi test (`tests/test_diagnostics.py`) | **18 passed** |
+| To'liq pytest | **836 passed**, 70 subtest |
+| To'liq unittest | **836 OK** |
+| Ruff (baseline diff) | **yangi xato yo'q** (293 → 292) |
+| `compileall` + import | **OK** |
+| Live-simulyatsiya (`tests/live_sim_diagnostics.py`) | **exit 0** — xabar yuborilmadi, `running` o'zgarmadi |
+
+> 📌 Start/Stop tugmalari **o'z joyida qoldi** — birinchi qator.
+> 📌 Hech bir mavjud foydalanuvchining ishi **o'zgarmaydi**.
