@@ -1837,6 +1837,30 @@ async def send_stats(uid: int, since_ts: float | None = None) -> dict:
     return stats
 
 
+async def last_send_error(uid: int) -> dict | None:
+    """Oxirgi muvaffaqiyatsiz yuborish xatosi — **faqat o'qish**.
+
+    ⚠️ Tekshiruv oynasi uchun: foydalanuvchiga so'nggi xatoni
+    ko'rsatish (masalan, guruh tomonidan bloklangan). Bu funksiya
+    **hech narsani yozmaydi** — faqat ``SELECT``.
+
+    Returns: ``{"error": ..., "sent_at": ...}`` yoki ``None``
+    (muvaffaqiyatsiz yuborish bo'lmagan bo'lsa).
+    """
+    async with _conn().execute(
+        "SELECT error, sent_at FROM send_logs WHERE uid = ? AND ok = 0 "
+        "AND error != '' ORDER BY sent_at DESC LIMIT 1",
+        (uid,),
+    ) as cur:
+        row = await cur.fetchone()
+    if not row:
+        return None
+    return {
+        "error": str(row["error"] or ""),
+        "sent_at": float(row["sent_at"] or 0.0),
+    }
+
+
 def _ago_text(timestamp: float | None) -> str:
     """Sekundlik farqni qisqa matnga aylantiradi ('3 daqiqa oldin')."""
     if not timestamp:

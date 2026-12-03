@@ -296,6 +296,13 @@ async def check_start_session(uid: int, session: str) -> tuple[bool, str]:
                 "error",
             )
             return False, T.START_ERR_BANNED
+        if error == "spam":
+            log(
+                f"▶️ Start: {uid} — akkaunt spam cheklovida "
+                f"({type(exc).__name__})",
+                "error",
+            )
+            return False, T.START_ERR_SPAM
         if error == "flood":
             log(
                 f"▶️ Start: {uid} — FloodWait ({type(exc).__name__})",

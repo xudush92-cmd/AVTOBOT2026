@@ -20,6 +20,8 @@ from telethon import TelegramClient
 from telethon.errors import (
     AuthKeyUnregisteredError,
     ChannelPrivateError,
+    ChatGuestSendForbiddenError,
+    ChatRestrictedError,
     ChatWriteForbiddenError,
     FloodWaitError,
     PeerFloodError,
@@ -29,6 +31,7 @@ from telethon.errors import (
     UserDeactivatedBanError,
     UsernameInvalidError,
     UsernameNotOccupiedError,
+    UserRestrictedError,
 )
 from telethon.tl.types import (
     MessageEntityBold,
@@ -255,6 +258,10 @@ async def sleep_or_stop(stop: asyncio.Event, seconds: float) -> bool:
 
 
 # Guruhga yetib borib bo'lmagan xatolar — sababi bo'yicha tushuntiriladi.
+#
+# ⚠️ **Aniqlik qoida:** bu lug'at faqat **aniq ma'lum** holatlarni
+# tarjima qiladi. Noma'lum xato uchun umumiy matn ishlatiladi —
+# hech qachon yolg'on sabab aytilmaydi.
 _GROUP_ERROR_REASONS: dict[str, str] = {
     "ChatWriteForbiddenError": (
         "Bot guruhdan chiqarilgan yoki yozish huquqi cheklangan.\n"
@@ -275,6 +282,46 @@ _GROUP_ERROR_REASONS: dict[str, str] = {
     "UsernameInvalidError": (
         "Havola noto'g'ri shaklda.\n"
         "💡 To'g'ri havolani qayta kiritib ko'ring."
+    ),
+    # ── Yangi: aniq aniqlangan holatlar ──
+    "UserBannedInChannelError": (
+        "Guruh sizni bloklagan — bu yerga yozish taqiqlangan.\n"
+        "💡 Bu guruhni «💬 Guruhlar» oynasidan 🗑 bilan o'chiring, "
+        "aks holda e'lon yuborilmaydi."
+    ),
+    "ChatGuestSendForbiddenError": (
+        "Guruhda mehmonlarga (guest) yozish taqiqlangan.\n"
+        "💡 Guruh qoidalarini tekshiring — yozish faqat "
+        "muvaffaqiyatli a'zolar uchun."
+    ),
+    "ChatRestrictedError": (
+        "Guruh cheklangan — yozish vaqtincha yoki butunlay taqiqlangan.\n"
+        "💡 Guruh qoidalarini tekshiring yoki boshqa guruh tanlang."
+    ),
+    "UserRestrictedError": (
+        "Telegram akkauntingizni spam chekloviga solgan.\n"
+        "💡 @SpamBot orqali holatni tekshiring. E'lon yuborish "
+        "cheklov olib tashlangach tiklanadi."
+    ),
+    "PeerFloodError": (
+        "Telegram akkauntingizga cheklov qo'ydi (juda ko'p so'rov).\n"
+        "💡 Guruhlar sonini kamaytiring yoki intervalni uzaytiring."
+    ),
+    "UserDeactivatedBanError": (
+        "Telegram akkauntingiz bloklangan.\n"
+        "💡 Admin bilan bog'laning — akkauntni tiklash kerak."
+    ),
+    "AuthKeyUnregisteredError": (
+        "Telegram sessiyasi yaroqsiz bo'lib qoldi.\n"
+        "💡 Qaytadan 🔑 Login qiling."
+    ),
+    "SlowModeWaitError": (
+        "Guruhda sekinlik rejimi (slow mode) — xabar tez yuborilmaydi.\n"
+        "💡 Bu normal. E'lon kechikadi, xato emas."
+    ),
+    "Timeout": (
+        "Tarmoq javob bermadi (timeout).\n"
+        "💡 Keyinroq avtomatik qayta urinish bilan."
     ),
 }
 
@@ -574,6 +621,23 @@ async def posting_loop(uid: int, stop: asyncio.Event) -> None:
                             f"🐢 {uid} → {chat} sekin rejim (slow mode) {wait_s}s",
                             "warning",
                         )
+                        # Foydalanuvchiga faqat **birinchi** marta xabar
+                        # beriladi (keyin har siklda takrorlanmasin) —
+                        # aks holda spam-rejimidagi guruh uchun xabar
+                        # spami yuborilgan bo'lardi.
+                        group_fails[chat] = group_fails.get(chat, 0) + 1
+                        if group_fails[chat] == 1:
+                            with contextlib.suppress(Exception):
+                                await application.bot.send_message(
+                                    uid,
+                                    "🐢 <b>Guruhda sekinlik rejimi</b>\n\n"
+                                    f"📛 {chat}\n\n"
+                                    "Guruhda xabarlar tez yuborilmaydi — "
+                                    "e'lon kechikadi. Bu xato emas, "
+                                    "oddiy guruh qoidasi.\n\n"
+                                    "💡 Davomiylik uchun intervalni "
+                                    "uzaytirishingiz mumkin.",
+                                )
                         await db.log_send(
                             uid,
                             False,
@@ -635,6 +699,8 @@ async def posting_loop(uid: int, stop: asyncio.Event) -> None:
                     except (
                         ChatWriteForbiddenError,
                         ChannelPrivateError,
+                        ChatGuestSendForbiddenError,
+                        ChatRestrictedError,
                         PeerIdInvalidError,
                         UsernameNotOccupiedError,
                         UsernameInvalidError,
@@ -677,6 +743,30 @@ async def posting_loop(uid: int, stop: asyncio.Event) -> None:
                             post_id=post.get("id"),
                             error="Timeout",
                         )
+
+                    except UserRestrictedError as exc:
+                        # ⚠️ Akkaunt spam chekloviga tushgan — butun akkaunt
+                        # ishlamaydi (yuborish umuman bloklangan). Bu guruh
+                        # muammosi EMAS, akkaunt muammosi — boshqa guruhga
+                        # urinish ham foyda bermaydi, shuning uchun to'xtaymiz.
+                        log(
+                            f"🚫 {uid} akkaunt spam cheklovida: "
+                            f"{type(exc).__name__}",
+                            "error",
+                        )
+                        await db.set_running(uid, False)
+                        await client_pool.remove(uid)
+                        with contextlib.suppress(Exception):
+                            await application.bot.send_message(
+                                uid,
+                                "🚫 Telegram akkauntingiz spam cheklovida — "
+                                "e'lon yuborish to'xtatildi.\n\n"
+                                "💡 @SpamBot orqali holatni tekshiring va "
+                                "shikoyat qiling.\n"
+                                "   Cheklov olib tashlangach «▶️ Start» "
+                                "ni qayta bosing.",
+                            )
+                        return
 
                     except (AuthKeyUnregisteredError, UserDeactivatedBanError) as exc:
                         log(f"🚫 {uid} sessiya yaroqsiz: {type(exc).__name__}", "error")
