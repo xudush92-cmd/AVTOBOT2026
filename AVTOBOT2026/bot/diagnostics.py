@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import time
 from dataclasses import dataclass, field
 
 from core.logger import log
@@ -54,7 +55,10 @@ class CheckResult:
     """Sessiya holati uchun qisqa izoh (masalan, telefon raqami)."""
 
     session_error: str = ""
-    """Sessiya xatosi turi: ``invalid`` / ``banned`` / ``flood`` / ``busy``."""
+    """Sessiya xatosi turi.
+
+    ``invalid`` / ``banned`` / ``spam`` / ``flood`` / ``busy`` / ``error``
+    """
 
     posts_count: int = 0
     groups_count: int = 0
@@ -62,6 +66,12 @@ class CheckResult:
 
     group_errors: list[tuple[str, str]] = field(default_factory=list)
     """Muammoli guruhlar: ``(guruh nomi, sabab)``."""
+
+    last_send_error: str = ""
+    """Oxirgi muvaffaqiyatsiz yuborish xatosi (bo'sh bo'lsa muammo yo'q)."""
+
+    last_send_error_at: float = 0.0
+    """Oxirgi xatoning yuzaga kelgan vaqti (Unix timestamp)."""
 
     groups_checked: bool = False
     """Guruhlar haqiqatan tekshirildimi (Telegram'dan so'rov yuborildimi)."""
@@ -73,20 +83,38 @@ class CheckResult:
     """Bot o'zi ishlayaptimi (health javobi)."""
 
     def has_problems(self) -> bool:
-        """Muammo bormi (foydalanuvchiga ogohlantirish kerakmi)."""
-        return bool(self.session_error or self.group_errors)
+        """Muammo bormi (foydalanuvchiga ogohlantirish kerakmi).
+
+        ⚠️ **Aniqlik:** so'nggi yuborish xatosi ham muammo hisoblanadi.
+        Aks holda foydalanuvchiga «Hammasi joyida» degan **yolg'on**
+        xabar berilardi.
+        """
+        return bool(
+            self.session_error or self.group_errors or self.last_send_error
+        )
 
 
 def session_error_of(exc: BaseException) -> str:
     """Xatodan sessiya holatini aniqlaydi.
 
-    Qaytaradi: ``invalid`` / ``banned`` / ``flood`` / ``busy`` / ``error``.
+    Qaytaradi: ``invalid`` / ``banned`` / ``spam`` / ``flood`` / ``busy``
+    / ``error``.
+
+    ⚠️ **Aniqlik:** tur faqat **Telethon aniq xato turi** bo'lganda
+    qo'yiladi. Noma'lum xato uchun ``error`` qaytariladi — hech qachon
+    "spam" yoki "bloklangan" **dedik** bo'lmaydi. Bu foydalanuvchiga
+    yolg'on xabar berishning oldini oladi.
     """
     # Telethon xatolari turi bo'yicha tekshiriladi (nomi bilan ham,
     # sinxron import muammosi bo'lmasligi uchun).
     name = type(exc).__name__
     if name in ("UserDeactivatedBanError", "UserDeactivatedError"):
         return "banned"
+    # ⚠️ Spam ro'yxatiga tushgan akkaunt. Telethon o'zi aytadi:
+    # "You're spamreported, you can't create channels or chats."
+    # Bu akkaunt darajasidagi cheklov — guruh bloklashidan farqli.
+    if name in ("UserRestrictedError",):
+        return "spam"
     if name in ("AuthKeyUnregisteredError", "SessionInvalidError"):
         return "invalid"
     if name in ("FloodWaitError",):
@@ -96,6 +124,37 @@ def session_error_of(exc: BaseException) -> str:
     if name in ("AuthKeyError",):
         return "invalid"
     return "error"
+
+
+async def check_bot_alive() -> bool:
+    """Bot o'zi ishlayaptimi — health server orqali.
+
+    Health server — lokal HTTP endpoint. So'rov **faqat o'qish** va
+    Telegram'ga tegmaydi.
+
+    ``aiohttp`` ishlatiladi (Telegram kutubxonasi ham shuni ishlatadi) —
+    yangi paket qo'shish kerak emas.
+
+    Returns: ``True`` — bot javob berdi; ``False`` — javob bermadi
+    (yoki health server umuman yo'q).
+    """
+    try:
+        import aiohttp
+
+        from config.config import HEALTH_HOST, HEALTH_PORT
+
+        # Health server localhost'da ishlaydi (HEALTH_HOST = 0.0.0.0).
+        host = "127.0.0.1" if HEALTH_HOST in ("0.0.0.0", "::") else HEALTH_HOST
+        url = f"http://{host}:{HEALTH_PORT}/health"
+
+        timeout = aiohttp.ClientTimeout(total=5.0)
+        async with (
+            aiohttp.ClientSession(timeout=timeout) as session,
+            session.get(url) as resp,
+        ):
+            return resp.status == 200
+    except Exception:  # noqa: BLE001 — tekshiruv hech qachon uzilmasin
+        return False
 
 
 async def check_session(uid: int, session_str: str) -> tuple[bool, str, str]:
@@ -297,6 +356,70 @@ def _message_sending_is_banned(rights) -> bool:
 # ─────────────────────────────────────────────────────────────────────────
 # FOYALANUVCHIGA KO'RSATISH
 # ─────────────────────────────────────────────────────────────────────────
+# Yuborish xatolarining foydalanuvchiga tushunarli izohlari.
+#
+# ⚠️ **Aniqlik qoida:** bu lug'at faqat **aniq ma'lum** holatlarni
+# tarjima qiladi. Noma'lum xato uchun **xato nomi o'zi** ko'rsatiladi —
+# hech qachon "spam" yoki "bloklangan" **dedik** bo'lmaydi.
+_SEND_ERROR_REASONS: dict[str, str] = {
+    "UserBannedInChannelError": (
+        "guruh sizni bloklagan — u yerga yozib bo'lmaydi"
+    ),
+    "ChatWriteForbiddenError": (
+        "guruhda yozish huquqi yo'q"
+    ),
+    "ChatGuestSendForbiddenError": (
+        "guruhda mehmonlarga yozish taqiqlangan"
+    ),
+    "ChatRestrictedError": "guruh cheklangan",
+    "ChannelPrivateError": "guruh yopiq — bot kirmaydi",
+    "PeerIdInvalidError": "guruh mavjud emas yoki bot undan chiqarilgan",
+    "UsernameNotOccupiedError": "bunday guruh mavjud emas",
+    "UsernameInvalidError": "havola noto'g'ri",
+    "UserRestrictedError": "akkauntingiz spam cheklovida",
+    "PeerFloodError": "akkauntingizga cheklov qo'yilgan (juda ko'p so'rov)",
+    "UserDeactivatedBanError": "akkauntingiz bloklangan",
+    "AuthKeyUnregisteredError": "sessiya yaroqsiz",
+    "FloodWaitError": "Telegram vaqtincha javob bermayapti",
+    "Timeout": "tarmoq javob bermadi (timeout)",
+}
+
+
+def describe_send_error(error: str) -> str:
+    """Yuborish xatosini foydalanuvchiga tushunarli qilib beradi.
+
+    Noma'lum xato uchun xato nomi o'zi qaytariladi — hech qachon
+    yolg'on tushuntirish berilmaydi.
+    """
+    name = (error or "").strip()
+    if not name:
+        return "noma'lum xato"
+    # "SlowMode 3304s" kabi maxsus holatlar.
+    if name.startswith("SlowMode"):
+        return "guruhda sekinlik rejimi (slow mode) — e'lon kechikadi"
+    if name.startswith("FloodWait"):
+        return "Telegram vaqtincha javob bermayapti (FloodWait)"
+    if name.startswith("PeerFlood"):
+        return "akkauntingizga cheklov qo'yilgan (juda ko'p so'rov)"
+    if name in _SEND_ERROR_REASONS:
+        return _SEND_ERROR_REASONS[name]
+    return name
+
+
+def _ago_text(timestamp: float | None) -> str:
+    """Sekundlik farqni qisqa matnga aylantiradi ('3 daqiqa oldin')."""
+    if not timestamp:
+        return "—"
+    delta = max(0, int(time.time() - float(timestamp)))
+    if delta < 90:
+        return f"{delta} soniya oldin"
+    if delta < 5400:
+        return f"{delta // 60} daqiqa oldin"
+    if delta < 172800:
+        return f"{delta // 3600} soat oldin"
+    return f"{delta // 86400} kun oldin"
+
+
 def _session_line(result: CheckResult) -> str:
     """Sessiya qatori — matn."""
     from bot import texts as T
@@ -305,6 +428,8 @@ def _session_line(result: CheckResult) -> str:
         return T.CHECK_SESSION_INVALID
     if result.session_error == "banned":
         return T.CHECK_SESSION_BANNED
+    if result.session_error == "spam":
+        return T.CHECK_SESSION_SPAM
     if result.session_error == "flood":
         return T.CHECK_SESSION_FLOOD
     if result.session_error == "busy":
@@ -351,6 +476,17 @@ def format_check_report(result: CheckResult) -> str:
             lines.append(f"   • … va yana {len(result.group_errors) - 12} ta")
         lines.append(T.CHECK_HINT)
 
+    # ⚠️ So'nggi yuborish xatosi — yolgonni oldini oladi.
+    # Foydalanuvchiga "hammasi joyida" deyishdan oldin tekshiriladi:
+    # agar oxirgi urinish muvaffaqiyatsiz bo'lsa, sababi ko'rsatiladi.
+    if result.last_send_error:
+        lines.append(
+            T.CHECK_LAST_ERROR.format(
+                error=describe_send_error(result.last_send_error),
+                when=_ago_text(result.last_send_error_at),
+            )
+        )
+
     if not result.has_problems() and result.session_ok:
         lines.append(T.CHECK_ALL_OK)
 
@@ -367,6 +503,9 @@ async def run_check(uid: int) -> CheckResult:
 
     result = CheckResult()
 
+    # 0) Bot o'zi ishlayaptimi — health server orqali (faqat o'qish).
+    result.bot_ok = await check_bot_alive()
+
     user = await _get_user(uid)
     if not user:
         return result
@@ -375,6 +514,15 @@ async def run_check(uid: int) -> CheckResult:
     groups = await db.get_chat_records(uid)
     result.groups_count = len(groups)
     result.interval = int(await db.get_interval(uid) or 0)
+
+    # 0.5) So'nggi yuborish xatosi — **faqat o'qish** (``send_logs`` dan).
+    # ⚠️ Bu foydalanuvchiga yolg'on "hammasi joyida" aytmaslik uchun:
+    # agar oxirgi urinish muvaffaqiyatsiz bo'lsa, sabab ko'rsatiladi.
+    with contextlib.suppress(Exception):
+        last_err = await db.last_send_error(uid)
+        if last_err:
+            result.last_send_error = last_err.get("error", "")
+            result.last_send_error_at = float(last_err.get("sent_at") or 0.0)
 
     # 1) Sessiya — haqiqiy `get_me` (faqat o'qish).
     session_str = str(user.get("session") or "")

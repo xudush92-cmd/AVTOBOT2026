@@ -1483,3 +1483,95 @@ Tekshiruv faqat foydalanuvchi **o'zi** bosgan paytda ishlaydi.
 
 > 📌 Start/Stop tugmalari **o'z joyida qoldi** — birinchi qator.
 > 📌 Hech bir mavjud foydalanuvchining ishi **o'zgarmaydi**.
+
+---
+
+## 🔧 PR #55 — Spam/xato aniqlash + yolg'on «Hammasi joyida» ni tuzatish
+
+### Muammo
+
+VPS bazasini tekshirganda (**27 000+ haqiqiy yuborish dalili**) shu
+topildi:
+
+| Xato | Soni | Foydalanuvchiga xabar? |
+|---|---|---|
+| `UserBannedInChannelError` | **26 981** | ❌ Jimgina umumiy matn |
+| `ChatGuestSendForbiddenError` | 2 359 | ❌ **Import qilinmagan** — umumiy `except` ga tushgan |
+| `SlowModeWaitError` | 2 109 | ❌ Faqat logda |
+| `ChatWriteForbiddenError` | 1 862 | ✅ Aniq sabab bilan |
+| `PeerFloodError` / `UserRestrictedError` | **0** | — |
+
+**Asosiy muammolar:**
+
+1. 🔴 **Tekshiruv yolg'on aytardi.** «🔍 Tekshiruv» so'nggi yuborish
+   xatosini ko'rmasdi. Akkaunt spam'da yoki guruhlar bloklangan bo'lsa
+   ham «Hammasi joyida» chiqardi.
+2. 🔴 **`ChatGuestSendForbiddenError` import qilinmagan** — 2 359 ta
+   xatoda foydalanuvchiga **hech narsa** yuborilmagan.
+3. 🟡 **Spam holati (`UserRestrictedError`) aniqlanmagan** — Telethon
+   buni «You're spamreported» deb beradi, lekin biz «Sessiyani tekshirib
+   bo'lmadi» deb aytardik.
+4. 🟡 **«Bot ishlayapti» qatori soxta** — `bot_ok` doim `True` qoldi.
+
+### Yechim
+
+**1. Tekshiruv endi yolg'on aytmaydi** — `send_logs` dan so'nggi xato
+   **faqat o'qish** bilan olinadi va aniq sabab bilan ko'rsatiladi.
+
+```
+⚠️ <b>So'nggi yuborish xatosi</b> (2 kun oldin):
+   guruh sizni bloklagan — u yerga yozib bo'lmaydi
+```
+
+Muammo bo'lsa «Hammasi joyida» **chiqmaydi** (`has_problems()` to'g'rilandi).
+
+**2. `UserRestrictedError` → `spam` turi** — Tekshiruv va Start endi:
+```
+🚫 Telegram akkauntingiz spam cheklovida
+   💡 @SpamBot orqali holatni tekshiring va shikoyat qiling
+```
+
+**3. Worker'da aniq sabab + maslahat** — yangi lug'at:
+`UserBannedInChannelError`, `ChatGuestSendForbiddenError`,
+`ChatRestrictedError`, `SlowModeWaitError`, `UserRestrictedError`,
+`PeerFloodError`, `UserDeactivatedBanError`, `AuthKeyUnregisteredError`.
+
+**4. `ChatGuestSendForbiddenError` va `ChatRestrictedError` import qilindi**
+   — ular endi `except` qatorida ushlanadi, foydalanuvchi xabar oladi.
+
+**5. `UserRestrictedError` — akkaunt darajasidagi holat** — worker uni
+   alohida ushlaydi, yuborishni to'xtatadi va **@SpamBot** maslahatini
+   beradi (guruh muammosi emas — akkaunt muammosi).
+
+**6. `bot_ok` haqiqiy** — health server `aiohttp` bilan tekshiriladi
+   (yangi paket kerak emas — `aiohttp` allaqachon mavjud).
+
+### ⚠️ Aniqlik qoidasi (eng muhim)
+
+Yangi lug'atlar faqat **aniq ma'lum** holatlarni tarjima qiladi.
+Noma'lum xato uchun xato nomi **o'zi** ko'rsatiladi — hech qachon
+yolg'on sabab aytilmaydi.
+
+### ⚠️ Xavfsizlik
+
+| O'zgarish | Ta'siri |
+|---|---|
+| `db.last_send_error()` | **faqat SELECT** — yozuv yo'q |
+| `check_bot_alive()` | faqat o'qish (lokal HTTP) |
+| Worker xabarlari | faqat xabar yuborish |
+| `has_problems()` | faqat hisoblash |
+
+Tekshiruv: hech narsa yubormaydi, `running`/guruh/post/interval
+o'zgarmaydi, baza o'zgartirilmaydi.
+
+### Tekshiruv
+
+| Tekshiruv | Natija |
+|---|---|
+| Yangi test (`tests/test_spam_detection.py`) | **21 passed**, 12 subtest |
+| To'liq pytest | **857 passed**, 82 subtest |
+| To'liq unittest | **857 OK** |
+| Ruff (baseline diff) | **bo'sh** — yangi xato yo'q |
+| `compileall` + import | **OK** |
+| Live-sim (`tests/live_sim_spam.py`) | **exit 0** |
+| Live-sim (`tests/live_sim_diagnostics.py`) | **exit 0** |

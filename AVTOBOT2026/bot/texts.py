@@ -1949,6 +1949,10 @@ CHECK_SESSION_BANNED = (
     "❌ Telegram akkauntingiz bloklangan\n"
     "   💡 Admin bilan bog'laning — akkauntni tiklash kerak"
 )
+CHECK_SESSION_SPAM = (
+    "🚫 Telegram akkauntingiz spam cheklovida\n"
+    "   💡 @SpamBot orqali holatni tekshiring va shikoyat qiling"
+)
 CHECK_SESSION_FLOOD = (
     "⏳ Telegram vaqtincha javob bermayapti (FloodWait)\n"
     "   💡 Bir necha daqiqadan keyin qayta tekshiring"
@@ -1979,6 +1983,10 @@ CHECK_HINT = (
     "\n💡 Muammoli guruhni «💬 Guruhlar» oynasidan 🗑 bilan o'chirib, "
     "qayta qo'shing."
 )
+CHECK_LAST_ERROR = (
+    "\n⚠️ <b>So'nggi yuborish xatosi</b> ({when}):\n"
+    "   {error}"
+)
 CHECK_SAFE_NOTE = (
     "\n\n<i>ℹ️ Tekshiruv hech narsa yubormadi — faqat o'qidi.</i>"
 )
@@ -1987,6 +1995,11 @@ CHECK_SAFE_NOTE = (
 START_ERR_BANNED = (
     "🚫 Telegram akkauntingiz bloklangan.\n\n"
     "💡 Admin bilan bog'laning — akkauntni tiklash kerak."
+)
+START_ERR_SPAM = (
+    "🚫 Telegram akkauntingiz spam cheklovida.\n\n"
+    "💡 @SpamBot orqali holatni tekshiring va shikoyat qiling.\n"
+    "   Cheklov olib tashlangach e'lon yuborish tiklanadi."
 )
 START_ERR_FLOOD = (
     "⏳ Telegram vaqtincha javob bermayapti (FloodWait).\n\n"
